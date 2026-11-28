@@ -27,15 +27,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -47,7 +54,9 @@ import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.Icon
@@ -61,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -71,7 +81,9 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import app.spektracam.camera.CameraHardwareState
+import app.spektracam.camera.HorizonLevelState
 import app.spektracam.gl.FilmPreviewRenderer
 import app.spektracam.gl.LiveHistogramData
 import app.spektracam.model.CameraLensOption
@@ -86,6 +98,7 @@ import app.spektracam.model.FilmStock
 import app.spektracam.model.FlashMode
 import app.spektracam.model.ShootingMode
 import app.spektracam.model.ShutterSoundProfile
+import app.spektracam.model.ShutterTimerOption
 import app.spektracam.model.VideoFrameRate
 import app.spektracam.model.VideoResolution
 import app.spektracam.ui.components.BottomRightCameraFilmButton
@@ -99,12 +112,15 @@ import app.spektracam.ui.components.LiveDurationDialBar
 import app.spektracam.ui.components.LiveDurationTopPill
 import app.spektracam.ui.components.MillimeterFocalBar
 import app.spektracam.ui.components.MinimalSingleSliderBar
+import app.spektracam.ui.components.OnboardingTarget
+import app.spektracam.ui.components.OnboardingTargetsState
 import app.spektracam.ui.components.QuickSettingsSheet
 import app.spektracam.ui.components.RealisticFilmCanisterCard
 import app.spektracam.ui.components.ShootingModePillBar
 import app.spektracam.ui.components.UiStyleSwitchPill
 import app.spektracam.ui.components.VideoRecBadge
 import app.spektracam.ui.components.VideoSpecQuickPill
+import app.spektracam.ui.components.onboardingTarget
 import app.spektracam.ui.theme.CamColors
 import app.spektracam.util.UpdateCheckState
 import kotlin.math.abs
@@ -147,6 +163,12 @@ fun UnifiedCameraScreen(
     landscapeEnabled: Boolean,
     histogramEnabled: Boolean,
     histogramData: LiveHistogramData?,
+    horizonLevelEnabled: Boolean = false,
+    horizonLevelState: HorizonLevelState = HorizonLevelState(),
+    shutterTimer: ShutterTimerOption = ShutterTimerOption.OFF,
+    timerCountdownRemaining: Int = 0,
+    favoriteStockUids: Set<String> = emptySet(),
+    onboardingTargets: OnboardingTargetsState? = null,
     updateCheckState: UpdateCheckState,
     framelineEnabled: Boolean,
     framelineFocalMm: Int,
@@ -172,10 +194,16 @@ fun UnifiedCameraScreen(
     onToggleCaptureMode: () -> Unit,
     onToggleSmartExposure: () -> Unit,
     onToggleWhiteBorder: () -> Unit,
+    onToggleWhiteBorderExif: () -> Unit = {},
     onToggleFrameline: () -> Unit,
     onSetFramelineFocalMm: (Int) -> Unit,
     onToggleDoubleExposure: () -> Unit,
     onToggleHistogram: () -> Unit,
+    onToggleHorizonLevel: () -> Unit = {},
+    onSelectShutterTimer: (ShutterTimerOption) -> Unit = {},
+    onCycleShutterTimer: () -> Unit = {},
+    onCancelTimerCountdown: () -> Unit = {},
+    onReplayOnboarding: () -> Unit = {},
     onCheckForUpdates: () -> Unit,
     onSetDoubleExposureMode: (DoubleExposureMode) -> Unit,
     onSetDoubleExposureBalance: (Float) -> Unit,
@@ -255,7 +283,7 @@ fun UnifiedCameraScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(chassisBg)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top))
                 .navigationBarsPadding()
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -263,7 +291,9 @@ fun UnifiedCameraScreen(
             Column(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(50.dp),
+                    .width(50.dp)
+                    .zIndex(2f)
+                    .background(chassisBg),
                 verticalArrangement = Arrangement.SpaceEvenly,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -315,6 +345,8 @@ fun UnifiedCameraScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .zIndex(2f)
+                        .background(chassisBg)
                         .padding(bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -388,6 +420,8 @@ fun UnifiedCameraScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f)
+                        .zIndex(0f)
+                        .clipToBounds()
                 ) {
                     CameraViewfinder(
                         modifier = Modifier.fillMaxSize(),
@@ -403,6 +437,10 @@ fun UnifiedCameraScreen(
                         focalHudMm = focalHudMm,
                         histogramEnabled = histogramEnabled,
                         histogramData = histogramData,
+                        horizonLevelEnabled = horizonLevelEnabled,
+                        horizonLevelState = horizonLevelState,
+                        timerCountdownRemaining = timerCountdownRemaining,
+                        onCancelTimerCountdown = onCancelTimerCountdown,
                         maskColor = chassisBg,
                         onRendererCreated = onRendererCreated,
                         onSurfaceTextureReady = onSurfaceTextureReady,
@@ -498,11 +536,15 @@ fun UnifiedCameraScreen(
         }
     } else {
         // Portrait Seamless Unified Layout: ONE unbroken CameraViewfinder across Minimal <-> Retro!
+        // Note: union(statusBars, displayCutout) guarantees waterdrop-notch clearance on Android 9-11
+        // while remaining pixel-identical on modern Android 12+ punch-hole devices.
+        // zIndex(2f) on Top Utility Bar guarantees Compose draws it AFTER GLSurfaceView so Android 8-11
+        // SurfaceView hole-punching can NEVER clear or hide the top buttons!
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(chassisBg)
-                .statusBarsPadding()
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top))
                 .navigationBarsPadding(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -510,7 +552,10 @@ fun UnifiedCameraScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                    .zIndex(2f)
+                    .background(chassisBg)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .onboardingTarget(onboardingTargets, OnboardingTarget.TOP_UTILITY),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -590,6 +635,26 @@ fun UnifiedCameraScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    if (shutterTimer != ShutterTimerOption.OFF && !doubleExposure.enabled && shootingMode != ShootingMode.VIDEO) {
+                        Row(
+                            modifier = Modifier
+                                .height(30.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF1D1A12))
+                                .border(0.75.dp, Color(0xFFE8B84B).copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onCycleShutterTimer()
+                                }
+                                .padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(Icons.Default.Timer, contentDescription = "定时自拍", tint = Color(0xFFE8B84B), modifier = Modifier.size(12.dp))
+                            Text(shutterTimer.label, color = Color(0xFFE8B84B), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
+                    }
+
                     if (recipe.whiteBorderEnabled && !doubleExposure.enabled) {
                         Box(
                             modifier = Modifier
@@ -634,10 +699,16 @@ fun UnifiedCameraScreen(
             }
 
             // 2) SINGLE PERSISTENT FIXED-SIZE VIEWFINDER STAGE (GLSurfaceView NEVER resizes on Minimal <-> Retro!)
+            val orderedRetroStocks = remember(stocks, favoriteStockUids) {
+                if (favoriteStockUids.isEmpty()) stocks
+                else stocks.filter { it.uid in favoriteStockUids } + stocks.filterNot { it.uid in favoriteStockUids }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .zIndex(0f)
+                    .clipToBounds()
                     .padding(horizontal = 14.dp)
             ) {
                 CameraViewfinder(
@@ -654,6 +725,11 @@ fun UnifiedCameraScreen(
                     focalHudMm = focalHudMm,
                     histogramEnabled = histogramEnabled,
                     histogramData = histogramData,
+                    horizonLevelEnabled = horizonLevelEnabled,
+                    horizonLevelState = horizonLevelState,
+                    timerCountdownRemaining = timerCountdownRemaining,
+                    onCancelTimerCountdown = onCancelTimerCountdown,
+                    onboardingTargets = onboardingTargets,
                     extraBottomInsetDp = if (isRetro) 100f else 0f,
                     maskColor = Color.Black,
                     maskColorProvider = { chassisBg },
@@ -667,6 +743,7 @@ fun UnifiedCameraScreen(
                 )
 
                 // Pre-warmed Retro 35mm Canister Strip gliding purely on GPU RenderThread (0 layout pass, 0 jank!)
+                // Starred favorite stocks automatically pin to the front for instant 1-thumb switching!
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -686,17 +763,30 @@ fun UnifiedCameraScreen(
                         verticalAlignment = Alignment.Bottom,
                         userScrollEnabled = isRetro
                     ) {
-                        items(stocks, key = { it.uid }) { stock ->
-                            RealisticFilmCanisterCard(
-                                stock = stock,
-                                selected = activeStock?.uid == stock.uid,
-                                onClick = {
-                                    if (isRetro) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        onSelectStock(stock)
+                        items(orderedRetroStocks, key = { it.uid }) { stock ->
+                            Box {
+                                RealisticFilmCanisterCard(
+                                    stock = stock,
+                                    selected = activeStock?.uid == stock.uid,
+                                    onClick = {
+                                        if (isRetro) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            onSelectStock(stock)
+                                        }
                                     }
+                                )
+                                if (stock.uid in favoriteStockUids) {
+                                    Icon(
+                                        imageVector = Icons.Default.Star,
+                                        contentDescription = "已收藏",
+                                        tint = Color(0xFFE8B84B),
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(start = 6.dp, top = 4.dp)
+                                            .size(11.dp)
+                                    )
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -704,11 +794,15 @@ fun UnifiedCameraScreen(
 
             Spacer(Modifier.height(10.dp))
 
-            // 3) Dedicated Quick-Adjust Capsule Bar (色温 / 焦段 / 曝光 A) — NEVER clipped on any ratio!
-            Row(
+            // 3) Dedicated Quick-Adjust Capsule Bar (色温 / 焦段 / 曝光 A) — tightly measured for pixel-exact spotlight!
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center
+            ) {
+            Row(
+                modifier = Modifier.onboardingTarget(onboardingTargets, OnboardingTarget.QUICK_BAR),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -862,6 +956,7 @@ fun UnifiedCameraScreen(
                     }
                 }
             }
+            }
 
             Spacer(Modifier.height(6.dp))
 
@@ -997,7 +1092,8 @@ fun UnifiedCameraScreen(
             ShootingModePillBar(
                 currentMode = shootingMode,
                 disabled = isRecordingVideo || isCapturingLivePhoto,
-                onSelectMode = onSelectShootingMode
+                onSelectMode = onSelectShootingMode,
+                modifier = Modifier.onboardingTarget(onboardingTargets, OnboardingTarget.MODE_DIAL)
             )
 
             Spacer(Modifier.height(10.dp))
@@ -1014,7 +1110,9 @@ fun UnifiedCameraScreen(
                 GalleryThumbButton(
                     jobs = jobs,
                     onClick = onOpenGallery,
-                    modifier = Modifier.size(50.dp)
+                    modifier = Modifier
+                        .size(50.dp)
+                        .onboardingTarget(onboardingTargets, OnboardingTarget.GALLERY_ROLL)
                 )
 
                 DynamicShutterButton(
@@ -1034,7 +1132,8 @@ fun UnifiedCameraScreen(
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onOpenCatalog()
-                    }
+                    },
+                    modifier = Modifier.onboardingTarget(onboardingTargets, OnboardingTarget.FILM_CATALOG)
                 )
             }
         }
@@ -1047,6 +1146,8 @@ fun UnifiedCameraScreen(
             framelineEnabled = showFramelineInViewfinder,
             doubleExposureEnabled = doubleExposure.enabled,
             histogramEnabled = histogramEnabled,
+            horizonLevelEnabled = horizonLevelEnabled,
+            shutterTimer = shutterTimer,
             shutterSoundProfile = shutterSoundProfile,
             videoResolution = videoResolution,
             videoFrameRate = videoFrameRate,
@@ -1058,9 +1159,13 @@ fun UnifiedCameraScreen(
             onToggleCaptureMode = onToggleCaptureMode,
             onToggleSmartExposure = onToggleSmartExposure,
             onToggleWhiteBorder = onToggleWhiteBorder,
+            onToggleWhiteBorderExif = onToggleWhiteBorderExif,
             onToggleFrameline = onToggleFrameline,
             onToggleDoubleExposure = onToggleDoubleExposure,
             onToggleHistogram = onToggleHistogram,
+            onToggleHorizonLevel = onToggleHorizonLevel,
+            onSelectShutterTimer = onSelectShutterTimer,
+            onReplayOnboarding = onReplayOnboarding,
             onOpenDoubleExposureStudio = onOpenDoubleExposureStudio,
             onSelectShutterSound = onSelectShutterSound,
             onSelectVideoResolution = onSelectVideoResolution,

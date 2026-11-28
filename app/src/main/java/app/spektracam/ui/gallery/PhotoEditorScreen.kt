@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -69,6 +70,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import app.spektracam.engine.CropAspectPreset
 import app.spektracam.engine.PhotoEditParams
 import app.spektracam.engine.PhotoEditorEngine
@@ -229,6 +231,8 @@ fun PhotoEditorScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .zIndex(2f)
+                .background(Color.Black)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -339,6 +343,8 @@ fun PhotoEditorScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
+                .zIndex(0f)
+                .clipToBounds()
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -349,7 +355,9 @@ fun PhotoEditorScreen(
                 val curRotH = if (rotOdd) srcBmp.width else srcBmp.height
 
                 AndroidView(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clipToBounds(),
                     factory = { ctx ->
                         GLSurfaceView(ctx).apply {
                             setEGLContextClientVersion(3)

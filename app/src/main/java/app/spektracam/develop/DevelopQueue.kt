@@ -305,6 +305,36 @@ class DevelopQueue(
         return job
     }
 
+    fun enqueueContactSheet(
+        contactSheetFile: File,
+        frameCount: Int,
+        recipe: FilmRecipe
+    ): DevelopJob {
+        val frameNum = _frameCounter.value
+        val job = DevelopJob(
+            frameNumber = frameNum,
+            sourcePath = contactSheetFile.absolutePath,
+            isRaw = false,
+            outputPath = contactSheetFile.absolutePath,
+            recipe = recipe,
+            stockName = "35mm 暗房印样",
+            engineType = EngineType.OPEN_CAMERA,
+            status = DevelopStatus.DONE,
+            progressMessage = "印样已完成 ($frameCount 格)",
+            exifSummary = "暗房接触印样 · $frameCount 格"
+        )
+        _jobs.value = listOf(job) + _jobs.value
+        saveIndex()
+        scope.launch(Dispatchers.IO) {
+            val uri = saveToMediaStore(contactSheetFile, "ContactSheet", frameNum, isLivePhoto = false)
+            if (uri != null) {
+                val latest = _jobs.value.firstOrNull { it.id == job.id } ?: return@launch
+                replaceJob(latest.copy(mediaStoreUri = uri))
+            }
+        }
+        return job
+    }
+
     fun redevelopJob(jobId: String, newRecipe: FilmRecipe, newStock: FilmStock) {
         val existing = _jobs.value.firstOrNull { it.id == jobId } ?: return
         val updated = existing.copy(
@@ -484,10 +514,14 @@ class DevelopQueue(
                 onProgress = { msg -> updateProgress(job.id, msg) }
             )
 
-            if (!success && !developIsRaw) {
-                updateProgress(job.id, "正在快速直出...")
+            if (!success) {
+                updateProgress(job.id, "正在兼容模式直出...")
                 val lut = lutBaker.getOrBakeLut(job.recipe, stock)
-                val srcBmp = decodeUpright(developInputFile)
+                val srcBmp = if (developIsRaw) {
+                    DoubleExposureEngine.decodeRawOriginalUpright(developInputFile, maxEdge = 3200)
+                } else {
+                    decodeUpright(developInputFile)
+                }
                 if (srcBmp != null) {
                     try {
                         val outBmp = FilmBorderRenderer.applyLutFast(
@@ -501,6 +535,8 @@ class DevelopQueue(
                             rebateEnabled = job.recipe.activeRebateStyle != app.spektracam.model.FilmRebateStyle.OFF,
                             rebateStyle = job.recipe.activeRebateStyle,
                             whiteBorderEnabled = job.recipe.whiteBorderEnabled,
+                            whiteBorderExifEnabled = job.recipe.whiteBorderExifEnabled,
+                            exifCaption = job.exifSummary,
                             dateStampStyle = job.recipe.dateStampStyle,
                             stockLabel = stock.name,
                             frameNumber = job.frameNumber,
@@ -764,6 +800,7 @@ class DevelopQueue(
                         put("rebateEnabled", j.recipe.rebateEnabled)
                         put("rebateStyle", j.recipe.rebateStyle.name)
                         put("whiteBorderEnabled", j.recipe.whiteBorderEnabled)
+                        put("whiteBorderExifEnabled", j.recipe.whiteBorderExifEnabled)
                         put("dateStampStyle", j.recipe.dateStampStyle.name)
                         put("captureMode", j.recipe.captureMode.name)
                         put("smartExposureEnabled", j.recipe.smartExposureEnabled)
@@ -810,6 +847,7 @@ class DevelopQueue(
                         else app.spektracam.model.FilmRebateStyle.OFF
                     }.getOrDefault(app.spektracam.model.FilmRebateStyle.OFF),
                     whiteBorderEnabled = r.optBoolean("whiteBorderEnabled", false),
+                    whiteBorderExifEnabled = r.optBoolean("whiteBorderExifEnabled", false),
                     dateStampStyle = runCatching { DateStampStyle.valueOf(r.optString("dateStampStyle")) }.getOrDefault(DateStampStyle.OFF),
                     captureMode = runCatching { CapturePipelineMode.valueOf(r.optString("captureMode")) }.getOrDefault(CapturePipelineMode.SPECTRAL_RAW),
                     smartExposureEnabled = r.optBoolean("smartExposureEnabled", false),

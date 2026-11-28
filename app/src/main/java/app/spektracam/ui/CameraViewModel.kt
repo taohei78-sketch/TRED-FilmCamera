@@ -17,8 +17,12 @@ import app.spektracam.SpektraCamApp
 import app.spektracam.audio.MechanicalShutterSound
 import app.spektracam.camera.Camera2Controller
 import app.spektracam.camera.CameraHardwareState
+import app.spektracam.camera.HorizonLevelSensor
+import app.spektracam.camera.HorizonLevelState
+import app.spektracam.engine.ContactSheetRenderer
 import app.spektracam.engine.DoubleExposureEngine
 import app.spektracam.engine.OpenDrtCameraEngine
+import app.spektracam.engine.RecipeShareCodec
 import app.spektracam.gl.FilmPreviewRenderer
 import app.spektracam.gl.LiveHistogramData
 import app.spektracam.model.CameraLensOption
@@ -37,6 +41,7 @@ import app.spektracam.model.FilmStock
 import app.spektracam.model.PaperMedium
 import app.spektracam.model.ShootingMode
 import app.spektracam.model.ShutterSoundProfile
+import app.spektracam.model.ShutterTimerOption
 import app.spektracam.model.VideoFrameRate
 import app.spektracam.model.VideoResolution
 import app.spektracam.util.AppLogger
@@ -157,6 +162,37 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private val _histogramData = MutableStateFlow<LiveHistogramData?>(null)
     val histogramData: StateFlow<LiveHistogramData?> = _histogramData.asStateFlow()
 
+    // v2.8.0: First-launch Precision Spotlight Onboarding
+    private val _showOnboarding = MutableStateFlow(
+        !prefs.getBoolean("onboarding_v28_done", false)
+    )
+    val showOnboarding: StateFlow<Boolean> = _showOnboarding.asStateFlow()
+
+    // v2.8.0: Starred / Favorite Film Stocks (persisted)
+    private val _favoriteStockUids = MutableStateFlow(
+        prefs.getStringSet("favorite_stock_uids", emptySet())?.toSet() ?: emptySet()
+    )
+    val favoriteStockUids: StateFlow<Set<String>> = _favoriteStockUids.asStateFlow()
+
+    // v2.8.0: Self-Timer Shutter (OFF / 3s / 5s / 10s)
+    private val _shutterTimer = MutableStateFlow(
+        runCatching {
+            ShutterTimerOption.valueOf(prefs.getString("shutter_timer", ShutterTimerOption.OFF.name)!!)
+        }.getOrDefault(ShutterTimerOption.OFF)
+    )
+    val shutterTimer: StateFlow<ShutterTimerOption> = _shutterTimer.asStateFlow()
+
+    private val _timerCountdownRemaining = MutableStateFlow(0)
+    val timerCountdownRemaining: StateFlow<Int> = _timerCountdownRemaining.asStateFlow()
+
+    // v2.8.0: Leica/Ricoh-Style Electronic Horizon Level
+    private val horizonSensor = HorizonLevelSensor(application)
+    private val _horizonLevelEnabled = MutableStateFlow(
+        prefs.getBoolean("horizon_level_enabled", false)
+    )
+    val horizonLevelEnabled: StateFlow<Boolean> = _horizonLevelEnabled.asStateFlow()
+    val horizonLevelState: StateFlow<HorizonLevelState> = horizonSensor.state
+
     private val _updateCheckState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
     val updateCheckState: StateFlow<UpdateCheckState> = _updateCheckState.asStateFlow()
 
@@ -170,6 +206,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             FilmRecipe(
                 smartExposureEnabled = prefs.getBoolean("smart_exposure_v7", true),
                 whiteBorderEnabled = prefs.getBoolean("white_border_enabled", false),
+                whiteBorderExifEnabled = prefs.getBoolean("white_border_exif_enabled", false),
                 rebateStyle = savedRebate,
                 rebateEnabled = savedRebate != FilmRebateStyle.OFF
             )
@@ -222,6 +259,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private var focalHudJob: Job? = null
     private var lensSwitchJob: Job? = null
     private var videoTickerJob: Job? = null
+    private var timerCountdownJob: Job? = null
 
     val cameraController = Camera2Controller(application) { w, h ->
         previewRenderer?.setCameraBufferSize(w, h)
@@ -316,6 +354,160 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         lastDisplayRotation = surfaceRotation
         cameraController.setDisplayRotation(surfaceRotation)
         previewRenderer?.setDisplayRotation(surfaceRotation)
+        horizonSensor.setDisplayRotation(surfaceRotation)
+    }
+
+    // ---- v2.8.0: Onboarding, Favorites, Self-Timer, Horizon Level, Album Import, Recipe Share & Contact Sheet ----
+
+    fun completeOnboarding() {
+        _showOnboarding.value = false
+        prefs.edit().putBoolean("onboarding_v28_done", true).apply()
+    }
+
+    fun replayOnboarding() {
+        _screen.value = AppScreen.CAMERA
+        _showOnboarding.value = true
+    }
+
+    fun toggleFavoriteStock(stockUid: String) {
+        val cur = _favoriteStockUids.value
+        val next = if (stockUid in cur) cur - stockUid else cur + stockUid
+        _favoriteStockUids.value = next
+        prefs.edit().putStringSet("favorite_stock_uids", next.toSet()).apply()
+        val name = stocks.value.firstOrNull { it.uid == stockUid }?.name ?: "胶卷"
+        showToast(if (stockUid in next) "已收藏「$name」★" else "已取消收藏「$name」")
+    }
+
+    fun setShutterTimer(option: ShutterTimerOption) {
+        cancelShutterCountdown()
+        _shutterTimer.value = option
+        prefs.edit().putString("shutter_timer", option.name).apply()
+        showToast(if (option == ShutterTimerOption.OFF) "定时自拍已关闭" else "定时自拍：${option.seconds} 秒")
+    }
+
+    fun cycleShutterTimer() {
+        val entries = ShutterTimerOption.entries
+        val next = entries[(entries.indexOf(_shutterTimer.value) + 1) % entries.size]
+        setShutterTimer(next)
+    }
+
+    fun cancelShutterCountdown() {
+        timerCountdownJob?.cancel()
+        timerCountdownJob = null
+        if (_timerCountdownRemaining.value > 0) {
+            _timerCountdownRemaining.value = 0
+        }
+    }
+
+    fun toggleHorizonLevel() {
+        val next = !_horizonLevelEnabled.value
+        _horizonLevelEnabled.value = next
+        prefs.edit().putBoolean("horizon_level_enabled", next).apply()
+        if (next) horizonSensor.start() else horizonSensor.stop()
+        showToast(if (next) "电子水平仪已开启" else "电子水平仪已关闭")
+    }
+
+    fun toggleWhiteBorderExif() {
+        val next = !_recipe.value.whiteBorderExifEnabled
+        _recipe.value = _recipe.value.copy(
+            whiteBorderExifEnabled = next,
+            whiteBorderEnabled = if (next) true else _recipe.value.whiteBorderEnabled,
+            rebateEnabled = if (next) false else _recipe.value.rebateEnabled,
+            rebateStyle = if (next) FilmRebateStyle.OFF else _recipe.value.rebateStyle
+        )
+        prefs.edit()
+            .putBoolean("white_border_exif_enabled", next)
+            .putBoolean("white_border_enabled", _recipe.value.whiteBorderEnabled)
+            .apply { if (next) putString("rebate_style", FilmRebateStyle.OFF.name) }
+            .apply()
+        showToast(if (next) "白框底部 EXIF 胶片铭牌已开启" else "白框底部铭牌已关闭")
+    }
+
+    fun applyImportedRecipeCode(rawText: String): Boolean {
+        val decoded = RecipeShareCodec.decodeFromText(rawText, _recipe.value) ?: return false
+        val targetStock = app.engineManager.getStockByUid(decoded.recipe.stockUid)
+        val finalRecipe = if (targetStock != null) {
+            decoded.recipe
+        } else {
+            val fallback = activeStock.value ?: return false
+            decoded.recipe.copy(stockUid = fallback.uid, paperId = fallback.defaultPaperId)
+        }
+        _recipe.value = finalRecipe
+        prefs.edit()
+            .putBoolean("smart_exposure_v7", finalRecipe.smartExposureEnabled)
+            .putBoolean("white_border_enabled", finalRecipe.whiteBorderEnabled)
+            .putBoolean("white_border_exif_enabled", finalRecipe.whiteBorderExifEnabled)
+            .putString("rebate_style", finalRecipe.rebateStyle.name)
+            .apply()
+        cameraController.setAutoExposureGuardEnabled(finalRecipe.smartExposureEnabled)
+        refreshRawStreamFlag()
+        syncRendererUniforms(finalRecipe, overrideStock = targetStock)
+        scheduleLutBake(immediate = true)
+        showToast("已导入配方：${targetStock?.name ?: decoded.label}")
+        return true
+    }
+
+    fun importSingleAlbumPhoto(uri: Uri) {
+        val stock = activeStock.value ?: return
+        val currentRecipe = _recipe.value
+        viewModelScope.launch {
+            val copied = withContext(Dispatchers.IO) { copySystemUriToRolls(uri) }
+            if (copied == null) {
+                showToast("读取系统相册照片失败")
+                return@launch
+            }
+            val exifMap = withContext(Dispatchers.IO) { extractBasicExifFromFile(copied) }
+            app.developQueue.enqueueCapture(
+                sourceFile = copied,
+                isRaw = false,
+                recipe = currentRecipe,
+                stock = stock,
+                exifMap = exifMap
+            )
+            showToast("已导入照片 · 正在以「${stock.name}」冲洗")
+        }
+    }
+
+    private fun extractBasicExifFromFile(file: File): Map<String, String> {
+        val out = mutableMapOf<String, String>()
+        runCatching {
+            val exif = androidx.exifinterface.media.ExifInterface(file.absolutePath)
+            exif.getAttribute(androidx.exifinterface.media.ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM)
+                ?.toIntOrNull()?.takeIf { it in 10..600 }?.let { out["focal"] = "${it}mm" }
+            exif.getAttribute(androidx.exifinterface.media.ExifInterface.TAG_F_NUMBER)
+                ?.toDoubleOrNull()?.takeIf { it > 0.5 }?.let { out["aperture"] = "f/${"%.1f".format(it)}" }
+            exif.getAttribute(androidx.exifinterface.media.ExifInterface.TAG_EXPOSURE_TIME)
+                ?.toDoubleOrNull()?.takeIf { it > 0.0 }?.let { exp ->
+                    out["shutter"] = if (exp < 0.5) "1/${(1.0 / exp).roundToInt()}s" else "${"%.1f".format(exp)}s"
+                }
+            exif.getAttribute(androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
+                ?.toIntOrNull()?.takeIf { it > 0 }?.let { out["iso"] = it.toString() }
+        }
+        if (out.isEmpty()) out["focal"] = "相册导入"
+        return out
+    }
+
+    fun generateContactSheet(jobIds: List<String>) {
+        val selected = developJobs.value.filter { it.id in jobIds && !it.isVideo }
+        if (selected.size < 2) {
+            showToast("请至少选择 2 张照片生成暗房印样")
+            return
+        }
+        val currentRecipe = _recipe.value
+        val rollNum = (developJobs.value.size / 36) + 1
+        showToast("正在印制 ${selected.size} 格 35mm 暗房印样...")
+        viewModelScope.launch {
+            val outFile = File(app.developQueue.rollsDir, "CONTACT_${System.currentTimeMillis()}.jpg")
+            val ok = withContext(Dispatchers.IO) {
+                ContactSheetRenderer.generateContactSheetToFile(selected, outFile, rollNumber = rollNum)
+            }
+            if (ok) {
+                app.developQueue.enqueueContactSheet(outFile, selected.size, currentRecipe)
+                showToast("35mm 暗房印样已完成并存入系统相册")
+            } else {
+                showToast("生成印样失败，请确保所选照片已冲洗完成")
+            }
+        }
     }
 
     fun setShootingMode(mode: ShootingMode) {
@@ -412,8 +604,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         cameraController.attachSurfaceTexture(st)
     }
 
-    fun startCamera() = cameraController.start()
+    fun startCamera() {
+        cameraController.start()
+        if (_horizonLevelEnabled.value) horizonSensor.start()
+    }
     fun stopCamera() {
+        cancelShutterCountdown()
+        horizonSensor.stop()
         if (_isRecordingVideo.value) {
             stopVideoRecording()
         }
@@ -827,6 +1024,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         prefs.edit()
             .putBoolean("smart_exposure_v7", next.smartExposureEnabled)
             .putBoolean("white_border_enabled", next.whiteBorderEnabled)
+            .putBoolean("white_border_exif_enabled", next.whiteBorderExifEnabled)
             .apply()
         cameraController.setAutoExposureGuardEnabled(next.smartExposureEnabled)
         syncRendererUniforms(next)
@@ -949,6 +1147,30 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     // ---- Master Shutter: Photo / Live Photo (实况) / Film Video (视频) ----
 
     fun captureShutter(hasAudioPermission: Boolean = false) {
+        if (_timerCountdownRemaining.value > 0) {
+            cancelShutterCountdown()
+            showToast("已取消定时自拍")
+            return
+        }
+        val timerSec = _shutterTimer.value.seconds
+        if (timerSec > 0 && _shootingMode.value != ShootingMode.VIDEO) {
+            if (hardwareState.value.isCapturing || _isCapturingLivePhoto.value) return
+            timerCountdownJob?.cancel()
+            timerCountdownJob = viewModelScope.launch {
+                for (rem in timerSec downTo 1) {
+                    _timerCountdownRemaining.value = rem
+                    MechanicalShutterSound.playCountdownTick(isFinalSecond = rem == 1)
+                    delay(1000L)
+                }
+                _timerCountdownRemaining.value = 0
+                executeCaptureNow(hasAudioPermission)
+            }
+            return
+        }
+        executeCaptureNow(hasAudioPermission)
+    }
+
+    private fun executeCaptureNow(hasAudioPermission: Boolean) {
         when (_shootingMode.value) {
             ShootingMode.VIDEO -> {
                 if (_isRecordingVideo.value) stopVideoRecording() else startVideoRecording(hasAudioPermission)
@@ -1354,6 +1576,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         super.onCleared()
+        cancelShutterCountdown()
+        horizonSensor.stop()
         cleanupTempFirstFrame(_doubleExposure.value)
         cameraController.release()
     }

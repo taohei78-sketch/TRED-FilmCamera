@@ -11,7 +11,9 @@ import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
 import android.view.Surface
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -54,6 +56,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -63,6 +66,8 @@ import app.spektracam.model.ShootingMode
 import app.spektracam.ui.AppScreen
 import app.spektracam.ui.CameraViewModel
 import app.spektracam.ui.camera.UnifiedCameraScreen
+import app.spektracam.ui.components.OnboardingCoachOverlay
+import app.spektracam.ui.components.rememberOnboardingTargetsState
 import app.spektracam.ui.gallery.FilmRollScreen
 import app.spektracam.ui.guide.GuideScreen
 import app.spektracam.ui.licenses.LicensesScreen
@@ -80,7 +85,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // Explicit dark transparent edge-to-edge prevents API 26-30 / MIUI light-mode scrims
+        // and notch-compat misalignment without changing Android 12+ behavior.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        )
+        if (Build.VERSION.SDK_INT == Build.VERSION_CODES.P) {
+            runCatching {
+                val lp = window.attributes
+                lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.attributes = lp
+            }
+        }
         setContent {
             SpektraCamTheme {
                 val landscapeEnabled by viewModel.landscapeEnabled.collectAsState()
@@ -186,6 +204,14 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
         }
     }
 
+    val pickSingleAlbumLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            viewModel.importSingleAlbumPhoto(uri)
+        }
+    }
+
     LaunchedEffect(Unit) {
         if (!hasCameraPerm) {
             permLauncher.launch(Manifest.permission.CAMERA)
@@ -227,6 +253,12 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     val landscapeEnabled by viewModel.landscapeEnabled.collectAsState()
     val histogramEnabled by viewModel.histogramEnabled.collectAsState()
     val histogramData by viewModel.histogramData.collectAsState()
+    val showOnboarding by viewModel.showOnboarding.collectAsState()
+    val favoriteStockUids by viewModel.favoriteStockUids.collectAsState()
+    val shutterTimer by viewModel.shutterTimer.collectAsState()
+    val timerCountdownRemaining by viewModel.timerCountdownRemaining.collectAsState()
+    val horizonLevelEnabled by viewModel.horizonLevelEnabled.collectAsState()
+    val horizonLevelState by viewModel.horizonLevelState.collectAsState()
     val updateCheckState by viewModel.updateCheckState.collectAsState()
     val framelineEnabled by viewModel.framelineEnabled.collectAsState()
     val framelineFocalMm by viewModel.framelineFocalMm.collectAsState()
@@ -247,6 +279,16 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     var showDoubleExposureStudio by remember { mutableStateOf(false) }
     var askedAudioOnce by remember { mutableStateOf(false) }
     var lastOverlayScreen by remember { mutableStateOf(AppScreen.GALLERY) }
+    val onboardingTargets = rememberOnboardingTargetsState()
+    var onboardingReady by remember { mutableStateOf(false) }
+    LaunchedEffect(showOnboarding, hasCameraPerm, screen) {
+        if (showOnboarding && hasCameraPerm && screen == AppScreen.CAMERA) {
+            kotlinx.coroutines.delay(280L)
+            onboardingReady = true
+        } else {
+            onboardingReady = false
+        }
+    }
     if (screen != AppScreen.CAMERA) {
         lastOverlayScreen = screen
     }
@@ -332,6 +374,12 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                 landscapeEnabled = landscapeEnabled,
                 histogramEnabled = histogramEnabled,
                 histogramData = histogramData,
+                horizonLevelEnabled = horizonLevelEnabled,
+                horizonLevelState = horizonLevelState,
+                shutterTimer = shutterTimer,
+                timerCountdownRemaining = timerCountdownRemaining,
+                favoriteStockUids = favoriteStockUids,
+                onboardingTargets = onboardingTargets,
                 updateCheckState = updateCheckState,
                 framelineEnabled = framelineEnabled,
                 framelineFocalMm = framelineFocalMm,
@@ -357,10 +405,16 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                 onToggleCaptureMode = viewModel::toggleCaptureMode,
                 onToggleSmartExposure = viewModel::toggleSmartExposure,
                 onToggleWhiteBorder = viewModel::toggleWhiteBorder,
+                onToggleWhiteBorderExif = viewModel::toggleWhiteBorderExif,
                 onToggleFrameline = viewModel::toggleFramelineMode,
                 onSetFramelineFocalMm = viewModel::setFramelineFocalMm,
                 onToggleDoubleExposure = viewModel::toggleDoubleExposureMode,
                 onToggleHistogram = viewModel::toggleHistogramEnabled,
+                onToggleHorizonLevel = viewModel::toggleHorizonLevel,
+                onSelectShutterTimer = viewModel::setShutterTimer,
+                onCycleShutterTimer = viewModel::cycleShutterTimer,
+                onCancelTimerCountdown = viewModel::cancelShutterCountdown,
+                onReplayOnboarding = viewModel::replayOnboarding,
                 onCheckForUpdates = viewModel::checkForUpdates,
                 onSetDoubleExposureMode = viewModel::setDoubleExposureMode,
                 onSetDoubleExposureBalance = viewModel::setDoubleExposureBalance,
@@ -396,7 +450,10 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
             AnimatedVisibility(
                 visible = screen != AppScreen.CAMERA,
                 enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 16 },
-                exit = fadeOut(tween(170)) + slideOutVertically(tween(190)) { it / 16 }
+                exit = fadeOut(tween(170)) + slideOutVertically(tween(190)) { it / 16 },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(10f)
             ) {
                 when (lastOverlayScreen) {
                     AppScreen.GALLERY -> {
@@ -405,6 +462,10 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                             stocks = stocks,
                             papersForStock = viewModel::papersForStock,
                             onBack = { viewModel.navigateTo(AppScreen.CAMERA) },
+                            onImportAlbumPhoto = {
+                                pickSingleAlbumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                            onGenerateContactSheet = viewModel::generateContactSheet,
                             onOpenDoubleExposureStudio = { showDoubleExposureStudio = true },
                             onRedevelop = viewModel::redevelopJob,
                             onRedevelopDoubleExposure = viewModel::redevelopDoubleExposureJob,
@@ -414,7 +475,10 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                         )
                     }
                     AppScreen.GUIDE -> {
-                        GuideScreen(onBack = { viewModel.navigateTo(AppScreen.CAMERA) })
+                        GuideScreen(
+                            onBack = { viewModel.navigateTo(AppScreen.CAMERA) },
+                            onReplayOnboarding = viewModel::replayOnboarding
+                        )
                     }
                     AppScreen.LOGS -> {
                         LogScreen(onBack = { viewModel.navigateTo(AppScreen.CAMERA) })
@@ -438,6 +502,7 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
             exit = fadeOut(tween(140)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .zIndex(20f)
                 .padding(top = 56.dp)
         ) {
             if (banner != null) {
@@ -451,6 +516,27 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                 }
             }
         }
+
+        // 3) Precision Optical Spotlight Interactive Onboarding (First-launch & replayable, pixel-exact!)
+        AnimatedVisibility(
+            visible = onboardingReady &&
+                showOnboarding &&
+                hasCameraPerm &&
+                screen == AppScreen.CAMERA &&
+                !showCatalogSheet &&
+                !showRecipeSheet &&
+                !showDoubleExposureStudio,
+            enter = fadeIn(tween(300)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(30f)
+        ) {
+            OnboardingCoachOverlay(
+                targets = onboardingTargets,
+                onFinish = viewModel::completeOnboarding
+            )
+        }
     }
 
     if (showCatalogSheet) {
@@ -458,6 +544,8 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
             stocks = stocks,
             selectedUid = recipe.stockUid,
             customPresets = customPresets,
+            favoriteStockUids = favoriteStockUids,
+            onToggleFavorite = viewModel::toggleFavoriteStock,
             onApplyPreset = viewModel::applyPreset,
             onSelect = viewModel::selectStock,
             onDismiss = { showCatalogSheet = false }
@@ -473,6 +561,7 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
             onSavePreset = viewModel::saveCurrentPreset,
             onApplyPreset = viewModel::applyPreset,
             onDeletePreset = viewModel::deletePreset,
+            onImportRecipeCode = viewModel::applyImportedRecipeCode,
             onSelectPaper = viewModel::selectPaper,
             onUpdateRecipe = { transform, rebake -> viewModel.updateRecipe(transform, rebake) },
             onDismiss = { showRecipeSheet = false }

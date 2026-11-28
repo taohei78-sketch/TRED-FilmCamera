@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -53,12 +54,20 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import app.spektracam.camera.HorizonLevelState
 import app.spektracam.gl.FilmPreviewRenderer
 import app.spektracam.gl.LiveHistogramData
 import app.spektracam.model.FilmGate
@@ -91,6 +100,11 @@ fun CameraViewfinder(
     focalHudMm: Int? = null,
     histogramEnabled: Boolean = false,
     histogramData: LiveHistogramData? = null,
+    horizonLevelEnabled: Boolean = false,
+    horizonLevelState: HorizonLevelState = HorizonLevelState(),
+    timerCountdownRemaining: Int = 0,
+    onCancelTimerCountdown: () -> Unit = {},
+    onboardingTargets: OnboardingTargetsState? = null,
     extraBottomInsetDp: Float = 0f,
     maskColor: Color = Color.Black,
     maskColorProvider: (() -> Color)? = null,
@@ -133,6 +147,16 @@ fun CameraViewfinder(
     val onDragEvRef by rememberUpdatedState(onDragEv)
     val onPinchZoomRef by rememberUpdatedState(onPinchZoom)
     val framelineActive = framelineEnabled && framelineCropFactor > 1.02f
+    val haptic = LocalHapticFeedback.current
+
+    var prevHorizonLevel by remember { mutableStateOf(false) }
+    LaunchedEffect(horizonLevelEnabled, horizonLevelState.isLevel, horizonLevelState.isActive) {
+        val nowLevel = horizonLevelEnabled && horizonLevelState.isActive && horizonLevelState.isLevel
+        if (nowLevel && !prevHorizonLevel) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        prevHorizonLevel = nowLevel
+    }
 
     LaunchedEffect(shutterFlashTick) {
         if (shutterFlashTick > 0L) {
@@ -152,7 +176,9 @@ fun CameraViewfinder(
     val activeReticle = if (isDraggingEv) (focusPoint ?: dragAnchorPoint) else focusPoint
 
     BoxWithConstraints(
-        modifier = modifier.background(Color.Black),
+        modifier = modifier
+            .background(Color.Black)
+            .clipToBounds(),
         contentAlignment = Alignment.Center
     ) {
         val stageW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -170,6 +196,19 @@ fun CameraViewfinder(
 
         val targetFrameW = (if (availRatio > targetRatio) availH * targetRatio else stageW).coerceIn(1f, stageW)
         val targetFrameH = (if (availRatio > targetRatio) availH else stageW / targetRatio).coerceIn(1f, availH)
+
+        // Publish exact visible rounded-gate Rect (never includes outer black margins or Retro canister space!)
+        var stageRootOffset by remember { mutableStateOf(Offset.Zero) }
+        LaunchedEffect(stageRootOffset, stageW, availH, targetFrameW, targetFrameH, onboardingTargets) {
+            if (onboardingTargets != null && stageW > 10f && targetFrameW > 10f && targetFrameH > 10f) {
+                val l = stageRootOffset.x + (stageW - targetFrameW) * 0.5f
+                val t = stageRootOffset.y + (availH - targetFrameH) * 0.5f
+                onboardingTargets.update(
+                    OnboardingTarget.VIEWFINDER,
+                    Rect(l, t, l + targetFrameW, t + targetFrameH)
+                )
+            }
+        }
 
         // Independent width & height pixel springs (read ONLY in draw/graphicsLayer/pointer phases!)
         val animFrameW = remember { Animatable(0f) }
@@ -222,6 +261,13 @@ fun CameraViewfinder(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .clipToBounds()
+                .onGloballyPositioned { coords ->
+                    if (coords.isAttached && onboardingTargets != null) {
+                        val b = coords.boundsInRoot()
+                        stageRootOffset = Offset(b.left, b.top)
+                    }
+                }
                 .pointerInput(Unit) {
                     val touchSlop = viewConfiguration.touchSlop
                     awaitEachGesture {
@@ -294,12 +340,18 @@ fun CameraViewfinder(
                 }
         ) {
             // Fixed full-stage GLSurfaceView with EGL_RECORDABLE_ANDROID config for GPU filtered Video & Live Photo!
+            // clipToBounds() + explicit Z-order keeps SurfaceView's legacy hole-punch strictly inside its bounds
+            // on Android 8-11 (API 26-30, e.g. MIUI 12/12.5) so top bars never vanish!
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds(),
                 factory = { ctx ->
                     GLSurfaceView(ctx).apply {
                         setEGLContextClientVersion(3)
                         setEGLConfigChooser(RecordableEglConfigChooser())
+                        setZOrderOnTop(false)
+                        setZOrderMediaOverlay(false)
                         val renderer = FilmPreviewRenderer(
                             onSurfaceTextureReady = onSurfaceTextureReady,
                             requestRenderCallback = { runCatching { requestRender() } },
@@ -378,6 +430,30 @@ fun CameraViewfinder(
                         drawLine(gColor, Offset(gLeft + gW * 2f / 3f, gTop), Offset(gLeft + gW * 2f / 3f, gTop + gH), swLine)
                         drawLine(gColor, Offset(gLeft, gTop + gH / 3f), Offset(gLeft + gW, gTop + gH / 3f), swLine)
                         drawLine(gColor, Offset(gLeft, gTop + gH * 2f / 3f), Offset(gLeft + gW, gTop + gH * 2f / 3f), swLine)
+                    }
+
+                    // Leica/Ricoh-Style Razor-Thin Electronic Horizon Level (turns warm gold when perfectly level!)
+                    if (horizonLevelEnabled && horizonLevelState.isActive) {
+                        val hCx = left + fw * 0.5f
+                        val hCy = top + fh * 0.5f
+                        val levelColor = if (horizonLevelState.isLevel) Color(0xFFE8B84B) else Color.White.copy(alpha = 0.80f)
+                        val refColor = if (horizonLevelState.isLevel) Color(0xFFE8B84B).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.36f)
+                        val strokePx = if (horizonLevelState.isLevel) 1.55.dp.toPx() else 1.05.dp.toPx()
+                        val innerGap = 24.dp.toPx()
+                        val outerTick = 12.dp.toPx()
+
+                        // Fixed horizontal reference wing ticks on left & right
+                        drawLine(refColor, Offset(hCx - innerGap - outerTick, hCy), Offset(hCx - innerGap, hCy), strokePx, cap = StrokeCap.Round)
+                        drawLine(refColor, Offset(hCx + innerGap, hCy), Offset(hCx + innerGap + outerTick, hCy), strokePx, cap = StrokeCap.Round)
+
+                        // Rotating true-horizon center reticle bar
+                        rotate(degrees = -horizonLevelState.rollDegrees, pivot = Offset(hCx, hCy)) {
+                            val halfBar = 20.dp.toPx()
+                            drawLine(levelColor, Offset(hCx - halfBar, hCy), Offset(hCx + halfBar, hCy), strokePx, cap = StrokeCap.Round)
+                            if (horizonLevelState.isLevel) {
+                                drawCircle(levelColor, radius = 2.dp.toPx(), center = Offset(hCx, hCy))
+                            }
+                        }
                     }
 
                     // Crisp white bright-line frame border + subtle shutter flash confirmation
@@ -614,6 +690,51 @@ fun CameraViewfinder(
                     LiveHistogramOverlay(data = hist)
                 }
             }
+
+            // Self-Timer Countdown Overlay (3s / 5s / 10s) centered inside unobstructed gate with 1-tap cancel!
+            AnimatedVisibility(
+                visible = timerCountdownRemaining > 0,
+                enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.82f, animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f)),
+                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .graphicsLayer {
+                        translationY = -(animBottomInsetPx.value * 0.5f)
+                    }
+            ) {
+                androidx.compose.foundation.layout.Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(92.dp)
+                            .height(92.dp)
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(Color(0x9908080A))
+                            .border(1.5.dp, Color(0xFFE8B84B).copy(alpha = 0.85f), androidx.compose.foundation.shape.CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = timerCountdownRemaining.toString(),
+                            color = Color(0xFFF7F4EC),
+                            fontSize = 44.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xBB141418))
+                            .border(0.7.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(999.dp))
+                            .clickable(onClick = onCancelTimerCountdown)
+                            .padding(horizontal = 14.dp, vertical = 5.dp)
+                    ) {
+                        Text("取消倒计时", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
         }
     }
 }
@@ -704,12 +825,21 @@ private class RecordableEglConfigChooser : GLSurfaceView.EGLConfigChooser {
             javax.microedition.khronos.egl.EGL10.EGL_RENDERABLE_TYPE, eglOpenglEs3Bit,
             javax.microedition.khronos.egl.EGL10.EGL_NONE
         )
+        val safeFallback = intArrayOf(
+            javax.microedition.khronos.egl.EGL10.EGL_RED_SIZE, 8,
+            javax.microedition.khronos.egl.EGL10.EGL_GREEN_SIZE, 8,
+            javax.microedition.khronos.egl.EGL10.EGL_BLUE_SIZE, 8,
+            javax.microedition.khronos.egl.EGL10.EGL_NONE
+        )
         val configs = arrayOfNulls<javax.microedition.khronos.egl.EGLConfig>(1)
         val num = IntArray(1)
         if (egl.eglChooseConfig(display, preferred, configs, 1, num) && num[0] > 0 && configs[0] != null) {
             return configs[0]!!
         }
-        egl.eglChooseConfig(display, fallback, configs, 1, num)
+        if (egl.eglChooseConfig(display, fallback, configs, 1, num) && num[0] > 0 && configs[0] != null) {
+            return configs[0]!!
+        }
+        egl.eglChooseConfig(display, safeFallback, configs, 1, num)
         return configs[0]!!
     }
 }

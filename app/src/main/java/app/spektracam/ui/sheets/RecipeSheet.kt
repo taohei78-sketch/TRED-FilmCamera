@@ -3,6 +3,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.spektracam.ui.sheets
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +29,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPasteGo
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -33,20 +43,25 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import app.spektracam.engine.RecipeShareCodec
 import app.spektracam.model.CapturePipelineMode
 import app.spektracam.model.CustomPreset
 import app.spektracam.model.DateStampStyle
@@ -58,6 +73,11 @@ import app.spektracam.model.FilmRecipe
 import app.spektracam.model.FilmStock
 import app.spektracam.model.PaperMedium
 import app.spektracam.ui.theme.CamColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,13 +90,19 @@ fun RecipeSheet(
     onSavePreset: ((String) -> Unit)? = null,
     onApplyPreset: ((CustomPreset) -> Unit)? = null,
     onDeletePreset: ((String) -> Unit)? = null,
+    onImportRecipeCode: ((String) -> Boolean)? = null,
     onSelectPaper: (String) -> Unit,
     onUpdateRecipe: ((FilmRecipe) -> FilmRecipe, Boolean) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showSaveField by remember { mutableStateOf(false) }
     var presetNameInput by remember { mutableStateOf("") }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importCodeInput by remember { mutableStateOf("") }
+    var importError by remember { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -159,6 +185,100 @@ fun RecipeSheet(
                             .padding(horizontal = 14.dp, vertical = 14.dp)
                     ) {
                         Text("保存", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            // Shareable Film Recipe Codes & 4:5 Darkroom Recipe Poster Card Bar (v2.8.0)
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(CamColors.ChassisMetal)
+                        .border(0.7.dp, CamColors.ChassisBorder, RoundedCornerShape(9.dp))
+                        .clickable {
+                            val snippet = RecipeShareCodec.buildShareSnippet(recipe, stock?.name ?: "TRED 胶片")
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cm.setPrimaryClip(ClipData.newPlainText("TRED 配方口令", snippet))
+                            Toast.makeText(context, "配方口令已复制，可发给好友或小红书", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("复制口令", color = CamColors.PaperIvory, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(CamColors.ChassisMetal)
+                        .border(0.7.dp, CamColors.ChassisBorder, RoundedCornerShape(9.dp))
+                        .clickable {
+                            val activePaperName = papers.firstOrNull { it.id == recipe.paperId }?.name ?: recipe.paperId
+                            scope.launch {
+                                val cardFile = withContext(Dispatchers.IO) {
+                                    val bmp = RecipeShareCodec.renderRecipeCardBitmap(recipe, stock, activePaperName)
+                                    val out = File(context.cacheDir, "TRED_RecipeCard_${System.currentTimeMillis()}.jpg")
+                                    try {
+                                        FileOutputStream(out).use { fos -> bmp.compress(Bitmap.CompressFormat.JPEG, 95, fos) }
+                                        if (out.isFile && out.length() > 512L) out else null
+                                    } finally {
+                                        bmp.recycle()
+                                    }
+                                }
+                                if (cardFile != null) {
+                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", cardFile)
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "image/jpeg"
+                                        putExtra(Intent.EXTRA_STREAM, uri)
+                                        putExtra(Intent.EXTRA_TEXT, RecipeShareCodec.buildShareSnippet(recipe, stock?.name ?: "TRED 胶片"))
+                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "分享 TRED 胶片配方卡"))
+                                } else {
+                                    Toast.makeText(context, "配方卡片生成失败", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, tint = Color(0xFFD8D6CE), modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("分享配方卡", color = CamColors.PaperIvory, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
+
+                if (onImportRecipeCode != null) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(CamColors.ChassisMetal)
+                            .border(0.7.dp, CamColors.KodakAmber.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                            .clickable {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                                importCodeInput = if (clipText.contains("TRED1:")) clipText else ""
+                                importError = null
+                                showImportDialog = true
+                            }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(Icons.Default.ContentPasteGo, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("口令导入", color = CamColors.KodakAmber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -372,35 +492,60 @@ fun RecipeSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(CamColors.ChassisMetal)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("自动画廊白框", color = CamColors.PaperIvory, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("按当前画面比例自动留出纯白画框", color = CamColors.SilverMuted, fontSize = 11.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("自动画廊白框", color = CamColors.PaperIvory, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("按当前画面比例自动留出纯白画框", color = CamColors.SilverMuted, fontSize = 11.sp)
+                    }
+                    Switch(
+                        checked = recipe.whiteBorderEnabled,
+                        onCheckedChange = { checked ->
+                            onUpdateRecipe(
+                                {
+                                    it.copy(
+                                        whiteBorderEnabled = checked,
+                                        rebateEnabled = if (checked) false else it.rebateEnabled,
+                                        rebateStyle = if (checked) FilmRebateStyle.OFF else it.rebateStyle
+                                    )
+                                },
+                                false
+                            )
+                        },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color.White)
+                    )
                 }
-                Switch(
-                    checked = recipe.whiteBorderEnabled,
-                    onCheckedChange = { checked ->
-                        onUpdateRecipe(
-                            {
-                                it.copy(
-                                    whiteBorderEnabled = checked,
-                                    rebateEnabled = if (checked) false else it.rebateEnabled,
-                                    rebateStyle = if (checked) FilmRebateStyle.OFF else it.rebateStyle
-                                )
+
+                if (recipe.whiteBorderEnabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("白框底部 EXIF 胶片铭牌", color = CamColors.PaperIvory, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            Text("底部居中印制 TRED · 胶卷名与焦段/快门/ISO", color = CamColors.SilverMuted, fontSize = 10.5.sp)
+                        }
+                        Switch(
+                            checked = recipe.whiteBorderExifEnabled,
+                            onCheckedChange = { checked ->
+                                onUpdateRecipe({ it.copy(whiteBorderExifEnabled = checked) }, false)
                             },
-                            false
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = CamColors.KodakAmber)
                         )
-                    },
-                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = Color.White)
-                )
+                    }
+                }
             }
 
             Spacer(Modifier.height(12.dp))
@@ -454,6 +599,65 @@ fun RecipeSheet(
                 }
             }
         }
+    }
+
+    if (showImportDialog && onImportRecipeCode != null) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            containerColor = Color(0xFF141418),
+            title = {
+                Text("粘贴 TRED 配方口令", color = CamColors.PaperIvory, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "直接粘贴包含 TRED1: 字符的完整分享文案即可自动识别（无需手动裁剪前后文字）。",
+                        color = CamColors.SilverMuted,
+                        fontSize = 11.5.sp
+                    )
+                    OutlinedTextField(
+                        value = importCodeInput,
+                        onValueChange = {
+                            importCodeInput = it
+                            importError = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        maxLines = 5,
+                        placeholder = { Text("粘贴 TRED1:... 配方口令", fontSize = 12.sp) },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = CamColors.KodakAmber,
+                            unfocusedBorderColor = CamColors.ChassisBorder,
+                            focusedTextColor = CamColors.PaperIvory,
+                            unfocusedTextColor = CamColors.PaperIvory
+                        ),
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    if (importError != null) {
+                        Text(importError!!, color = Color(0xFFFF6B6B), fontSize = 11.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (onImportRecipeCode(importCodeInput)) {
+                            showImportDialog = false
+                            onDismiss()
+                        } else {
+                            importError = "未检测到有效的 TRED1 配方口令，请检查复制是否完整"
+                        }
+                    }
+                ) {
+                    Text("一键应用", color = CamColors.KodakAmber, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
+                    Text("取消", color = CamColors.SilverMuted)
+                }
+            }
+        )
     }
 }
 

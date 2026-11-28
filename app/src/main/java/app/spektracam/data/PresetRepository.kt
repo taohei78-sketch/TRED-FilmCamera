@@ -93,6 +93,7 @@ class PresetRepository(context: Context) {
                         else app.spektracam.model.FilmRebateStyle.OFF
                     }.getOrDefault(app.spektracam.model.FilmRebateStyle.OFF),
                     whiteBorderEnabled = r.optBoolean("whiteBorderEnabled", false),
+                    whiteBorderExifEnabled = r.optBoolean("whiteBorderExifEnabled", false),
                     dateStampStyle = runCatching { DateStampStyle.valueOf(r.optString("dateStampStyle")) }.getOrDefault(DateStampStyle.OFF),
                     captureMode = runCatching { CapturePipelineMode.valueOf(r.optString("captureMode")) }.getOrDefault(CapturePipelineMode.SPECTRAL_RAW),
                     smartExposureEnabled = r.optBoolean("smartExposureEnabled", true),
@@ -152,6 +153,7 @@ class PresetRepository(context: Context) {
                         put("rebateEnabled", r.rebateEnabled)
                         put("rebateStyle", r.rebateStyle.name)
                         put("whiteBorderEnabled", r.whiteBorderEnabled)
+                        put("whiteBorderExifEnabled", r.whiteBorderExifEnabled)
                         put("dateStampStyle", r.dateStampStyle.name)
                         put("captureMode", r.captureMode.name)
                         put("smartExposureEnabled", r.smartExposureEnabled)

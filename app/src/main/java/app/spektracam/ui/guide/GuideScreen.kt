@@ -5,6 +5,7 @@ package app.spektracam.ui.guide
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,7 +37,10 @@ import app.spektracam.BuildConfig
  * Up-to-date beginner guide for TRED v2.3.0 written in plain, concise Chinese.
  */
 @Composable
-fun GuideScreen(onBack: () -> Unit) {
+fun GuideScreen(
+    onBack: () -> Unit,
+    onReplayOnboarding: (() -> Unit)? = null
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -65,6 +69,27 @@ fun GuideScreen(onBack: () -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 6.dp)
         ) {
+            if (onReplayOnboarding != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF1A1812))
+                        .border(0.8.dp, Color(0xFFE8B84B).copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                        .clickable { onReplayOnboarding() }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("重新播放交互式聚光灯新手引导", color = Color(0xFFE8B84B), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(2.dp))
+                        Text("回到相机画面逐一高亮演示每个核心按键与手势", color = Color(0xFFB5B5BE), fontSize = 11.sp)
+                    }
+                    Text("开始演示 →", color = Color(0xFFE8B84B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             GuideCard(
                 step = "01 · 挑选风格与胶卷",
                 body = "点右下角胶卷盒即可打开风格库，共 104 款风格分为三类：\n" +

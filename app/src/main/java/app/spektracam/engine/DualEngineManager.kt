@@ -60,6 +60,38 @@ class DualEngineManager(private val context: Context) {
             "kodak_verita_200d",
             "fujifilm_pro_400h"
         )
+
+        // Legacy-GPU safety fallback map: if an older phone's Vulkan driver (e.g. Mali-G76 / Android 8-11)
+        // cannot initialize or runs out of VRAM on a SpektraLab Vulkan stock (like CineStill 800T),
+        // transparently fall back to the matching Fotufilm Halide CPU physical spectral stock.
+        // Modern phones with working Vulkan NEVER enter this path.
+        private val SPEKTRA_TO_FOTU_FALLBACK = mapOf(
+            "cinestill_800t" to "cinestill800t",
+            "fujifilm_c200" to "c200",
+            "fujifilm_neopan_acros_100_ii" to "acros100",
+            "fujifilm_pro_400h" to "pro400h",
+            "fujifilm_provia_100f" to "provia100f",
+            "fujifilm_velvia_100" to "velvia50",
+            "fujifilm_xtra_400" to "superia400",
+            "ilford_hp5_plus_400" to "hp5plus400",
+            "kodak_ektachrome_100" to "ektachromee100",
+            "kodak_ektar_100" to "ektar100",
+            "kodak_gold_200" to "gold200",
+            "kodak_kodachrome_64" to "kodachrome64",
+            "kodak_portra_160" to "portra400",
+            "kodak_portra_400" to "portra400",
+            "kodak_portra_800" to "portra400",
+            "kodak_portra_800_push1" to "portra400",
+            "kodak_portra_800_push2" to "portra400",
+            "kodak_tmax_100" to "tmax100",
+            "kodak_tri_x_400" to "trix400",
+            "kodak_ultramax_400" to "ultramax400",
+            "kodak_verita_200d" to "verita200d",
+            "kodak_vision3_200t" to "vision500t",
+            "kodak_vision3_250d" to "vision250d",
+            "kodak_vision3_500t" to "vision500t",
+            "kodak_vision3_50d" to "vision250d"
+        )
     }
 
     private val initMutex = Mutex()
@@ -123,9 +155,16 @@ class DualEngineManager(private val context: Context) {
                         runCatching {
                             SelfHeal.identify(if (probe.valid) probe.device else null, BuildConfig.VERSION_CODE)
                         }
-                        runCatching {
-                            val canaryJson = created.probeCanary(DeviceProbe.CANARY_NEED_BYTES)
-                            probe.applyCanary(canaryJson)
+                        // Guard aggressive 504MB startup Vulkan canary probe on older low-RAM phones
+                        // (< 2.4GB free RAM) so Mali-G76 / MIUI LMK never drops the Vulkan device on launch.
+                        val availMem = queryAvailableRamBytes()
+                        if (availMem == 0L || availMem >= 2_400_000_000L) {
+                            runCatching {
+                                val canaryJson = created.probeCanary(DeviceProbe.CANARY_NEED_BYTES)
+                                probe.applyCanary(canaryJson)
+                            }
+                        } else {
+                            AppLogger.i(TAG, "Skipped 504MB Vulkan canary probe on low-RAM device (avail=${availMem / (1024 * 1024)}MB)")
                         }
                         diagBuilder.append("Vulkan: ").append(SpektraLabEngine.buildInfo())
                             .append("\nGPU: ").append(probe.describe())
@@ -314,13 +353,30 @@ class DualEngineManager(private val context: Context) {
         )
         when (stock.engine) {
             EngineType.OPEN_CAMERA -> OpenDrtCameraEngine.renderLutChart(sourceBitmap, neutralRecipe, stock)
-            EngineType.SPEKTRALAB -> renderBitmapWithSpektra(
-                bitmap = sourceBitmap,
-                recipe = neutralRecipe,
-                stock = stock,
-                longEdge = maxOf(800, maxOf(sourceBitmap.width, sourceBitmap.height)),
-                autoExposure = false
-            )
+            EngineType.SPEKTRALAB -> {
+                val vkResult = renderBitmapWithSpektra(
+                    bitmap = sourceBitmap,
+                    recipe = neutralRecipe,
+                    stock = stock,
+                    longEdge = maxOf(800, maxOf(sourceBitmap.width, sourceBitmap.height)),
+                    autoExposure = false
+                )
+                if (vkResult != null) {
+                    vkResult
+                } else {
+                    // Legacy GPU fallback: bake preview 3D LUT via matching Fotufilm Halide CPU twin
+                    val fotuTwin = findFotuFallbackStock(stock)
+                    if (fotuTwin != null) {
+                        AppLogger.w(TAG, "SpektraLab LUT bake fell back to Fotufilm CPU twin (${stock.stockId} -> ${fotuTwin.stockId})")
+                        renderBitmapWithFotu(
+                            bitmap = sourceBitmap,
+                            recipe = neutralRecipe.copy(paperId = fotuTwin.defaultPaperId),
+                            stock = fotuTwin,
+                            maxEdge = maxOf(sourceBitmap.width, sourceBitmap.height)
+                        )
+                    } else null
+                }
+            }
             EngineType.FOTUFILM -> renderBitmapWithFotu(
                 bitmap = sourceBitmap,
                 recipe = neutralRecipe,
@@ -355,14 +411,51 @@ class DualEngineManager(private val context: Context) {
         return@withContext when (stock.engine) {
             EngineType.OPEN_CAMERA -> developFileWithOpenDrt(
                 sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber,
-                digitalZoomCrop, wasFlashFired, skipGateCrop, onProgress
+                exifSummary, digitalZoomCrop, wasFlashFired, skipGateCrop, onProgress
             )
-            EngineType.SPEKTRALAB -> developFileWithSpektra(
-                sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber,
-                exifSummary, digitalZoomCrop, captureUserEv, captureAutoBiasEv, wasFlashFired, skipGateCrop, onProgress
-            )
+            EngineType.SPEKTRALAB -> {
+                val primaryOk = developFileWithSpektra(
+                    sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber,
+                    exifSummary, digitalZoomCrop, captureUserEv, captureAutoBiasEv, wasFlashFired, skipGateCrop,
+                    legacySafeRetry = false, onProgress = onProgress
+                )
+                if (primaryOk) {
+                    true
+                } else {
+                    // Legacy GPU safety retry 1: memory-bounded Vulkan retry (handles 128MiB / 4-6GB Mali GPUs)
+                    val safeVkOk = if (spkEngine != null) {
+                        AppLogger.w(TAG, "SpektraLab full render failed for ${stock.stockId}; retrying memory-safe Vulkan pass")
+                        onProgress("适配老机型显存重试中...")
+                        developFileWithSpektra(
+                            sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber,
+                            exifSummary, digitalZoomCrop, captureUserEv, captureAutoBiasEv, wasFlashFired, skipGateCrop,
+                            legacySafeRetry = true, onProgress = onProgress
+                        )
+                    } else false
+
+                    if (safeVkOk) {
+                        true
+                    } else {
+                        // Legacy GPU safety retry 2: seamless Fotufilm Halide CPU spectral twin (zero Vulkan required!)
+                        developWithFotuSpectralFallback(
+                            sourceFile = sourceFile,
+                            isRaw = isRaw,
+                            outputJpegFile = outputJpegFile,
+                            recipe = recipe,
+                            spkStock = stock,
+                            frameNumber = frameNumber,
+                            exifSummary = exifSummary,
+                            digitalZoomCrop = digitalZoomCrop,
+                            wasFlashFired = wasFlashFired,
+                            skipGateCrop = skipGateCrop,
+                            onProgress = onProgress
+                        )
+                    }
+                }
+            }
             EngineType.FOTUFILM -> developFileWithFotu(
-                sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber, digitalZoomCrop, wasFlashFired, skipGateCrop, onProgress
+                sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber,
+                exifSummary, digitalZoomCrop, wasFlashFired, skipGateCrop, onProgress
             )
         }
     }
@@ -374,6 +467,7 @@ class DualEngineManager(private val context: Context) {
         recipe: FilmRecipe,
         stock: FilmStock,
         frameNumber: Int,
+        exifSummary: Map<String, String>,
         digitalZoomCrop: Float,
         wasFlashFired: Boolean,
         skipGateCrop: Boolean,
@@ -429,6 +523,8 @@ class DualEngineManager(private val context: Context) {
                     rebateEnabled = recipe.activeRebateStyle != app.spektracam.model.FilmRebateStyle.OFF,
                     rebateStyle = recipe.activeRebateStyle,
                     whiteBorderEnabled = recipe.whiteBorderEnabled,
+                    whiteBorderExifEnabled = recipe.whiteBorderExifEnabled,
+                    exifCaption = formatWhiteBorderExifCaption(exifSummary),
                     dateStampStyle = recipe.dateStampStyle,
                     stockLabel = stock.name,
                     frameNumber = frameNumber,
@@ -521,6 +617,7 @@ class DualEngineManager(private val context: Context) {
         captureAutoBiasEv: Float,
         wasFlashFired: Boolean,
         skipGateCrop: Boolean,
+        legacySafeRetry: Boolean = false,
         onProgress: (String) -> Unit
     ): Boolean = spkRenderMutex.withLock {
         val engine = spkEngine ?: return@withLock false
@@ -529,14 +626,16 @@ class DualEngineManager(private val context: Context) {
         try {
             onProgress("解码底片数据...")
             runCatching { engine.trimPool() }
-            val availBytes = runCatching {
-                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-                val mi = ActivityManager.MemoryInfo()
-                am.getMemoryInfo(mi)
-                mi.availMem
-            }.getOrDefault(0L)
+            val availBytes = queryAvailableRamBytes()
             // Exact v1.0.0 behavior: pass 0 (full native RAW) on normal devices, only guard very low RAM (<1.8GB)
-            val rawPixelCap = if (availBytes in 1L until 1_800_000_000L) 16_000_000 else 0
+            // or an explicit legacySafeRetry after a Vulkan failure on older GPUs.
+            val rawPixelCap = when {
+                legacySafeRetry -> 12_000_000
+                availBytes in 1L until 1_800_000_000L -> 16_000_000
+                else -> 0
+            }
+            val rawLongEdgeCap = if (legacySafeRetry) 3200 else 0
+            val previewLongEdge = if (legacySafeRetry) 1600 else 2048
             // Apply digitalZoomCrop on BOTH RAW and JPEG (supports frameline bright-line crop on any lens!)
             val effectiveZoom = if (skipGateCrop) 1.0f else digitalZoomCrop.coerceIn(1.0f, 3.8f)
             val effectiveGate = if (skipGateCrop) FilmGate.FULL else recipe.gate
@@ -557,16 +656,25 @@ class DualEngineManager(private val context: Context) {
                     recipe = recipe,
                     stock = stock,
                     isRaw = true,
-                    longEdge = 2048,
+                    longEdge = previewLongEdge,
                     autoExposure = true,
                     enableRebate = effectiveRebate,
                     frameNumber = frameNumber,
                     cropRect = initCrop,
                     captureUserEv = captureUserEv
                 )
-                engine.openRawSession(sourceFile.absolutePath, initParams, rawPixelCap, 0)
+                engine.openRawSession(sourceFile.absolutePath, initParams, rawPixelCap, rawLongEdgeCap)
             } else {
-                val bmp = decodeUprightBitmap(sourceFile) ?: return@withLock false
+                val decodedBmp = decodeUprightBitmap(sourceFile) ?: return@withLock false
+                val bmp = if (legacySafeRetry && maxOf(decodedBmp.width, decodedBmp.height) > 2800) {
+                    val scale = 2800f / maxOf(decodedBmp.width, decodedBmp.height).toFloat()
+                    Bitmap.createScaledBitmap(
+                        decodedBmp,
+                        (decodedBmp.width * scale).roundToInt().coerceAtLeast(16),
+                        (decodedBmp.height * scale).roundToInt().coerceAtLeast(16),
+                        true
+                    ).also { if (it !== decodedBmp) decodedBmp.recycle() }
+                } else decodedBmp
                 try {
                     srcW = bmp.width
                     srcH = bmp.height
@@ -626,7 +734,7 @@ class DualEngineManager(private val context: Context) {
                     recipe = recipe,
                     stock = stock,
                     isRaw = isRaw,
-                    longEdge = 2048,
+                    longEdge = previewLongEdge,
                     autoExposure = isRaw,
                     enableRebate = effectiveRebate,
                     frameNumber = frameNumber,
@@ -683,7 +791,12 @@ class DualEngineManager(private val context: Context) {
             // Apply automatic aspect-ratio-adaptive gallery white border OR 1:1 authentic film rebate black border
             if (recipe.whiteBorderEnabled && outputJpegFile.isFile) {
                 onProgress("生成画廊适配白框...")
-                FilmBorderRenderer.applyGalleryWhiteBorderToFile(outputJpegFile)
+                FilmBorderRenderer.applyGalleryWhiteBorderToFile(
+                    jpegFile = outputJpegFile,
+                    includeExifPlate = recipe.whiteBorderExifEnabled,
+                    stockLabel = stock.name,
+                    exifCaption = formatWhiteBorderExifCaption(exifSummary)
+                )
             } else if (activeRebateStyle != app.spektracam.model.FilmRebateStyle.OFF && outputJpegFile.isFile) {
                 onProgress("印制 ${activeRebateStyle.shortLabel} 胶片黑边...")
                 FilmRebateRenderer.applyRebateToFile(outputJpegFile, activeRebateStyle, stock.name, frameNumber)
@@ -834,6 +947,7 @@ class DualEngineManager(private val context: Context) {
         recipe: FilmRecipe,
         stock: FilmStock,
         frameNumber: Int,
+        exifSummary: Map<String, String> = emptyMap(),
         digitalZoomCrop: Float,
         wasFlashFired: Boolean,
         skipGateCrop: Boolean,
@@ -899,6 +1013,8 @@ class DualEngineManager(private val context: Context) {
                     rebateEnabled = recipe.activeRebateStyle != app.spektracam.model.FilmRebateStyle.OFF,
                     rebateStyle = recipe.activeRebateStyle,
                     whiteBorderEnabled = recipe.whiteBorderEnabled,
+                    whiteBorderExifEnabled = recipe.whiteBorderExifEnabled,
+                    exifCaption = formatWhiteBorderExifCaption(exifSummary),
                     dateStampStyle = recipe.dateStampStyle,
                     stockLabel = stock.name,
                     frameNumber = frameNumber,
@@ -921,6 +1037,85 @@ class DualEngineManager(private val context: Context) {
             false
         } finally {
             tmpOut.delete()
+        }
+    }
+
+    private fun queryAvailableRamBytes(): Long = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val mi = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(mi)
+        mi.availMem
+    }.getOrDefault(0L)
+
+    private fun findFotuFallbackStock(spkStock: FilmStock): FilmStock? {
+        val mappedId = SPEKTRA_TO_FOTU_FALLBACK[spkStock.stockId] ?: return null
+        return _stocks.value.firstOrNull { it.engine == EngineType.FOTUFILM && it.stockId == mappedId }
+    }
+
+    private fun formatWhiteBorderExifCaption(exif: Map<String, String>): String {
+        val parts = mutableListOf<String>()
+        val focal = exif["framelineMm"]?.takeIf { it.isNotBlank() }?.let { "${it}mm" }
+            ?: exif["focal"]?.takeIf { it.isNotBlank() }
+        if (focal != null) parts.add(focal)
+        exif["aperture"]?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+        exif["shutter"]?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+        exif["iso"]?.takeIf { it.isNotBlank() }?.let { parts.add("ISO $it") }
+        return if (parts.isNotEmpty()) {
+            parts.joinToString("  ·  ")
+        } else {
+            SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
+        }
+    }
+
+    private suspend fun developWithFotuSpectralFallback(
+        sourceFile: File,
+        isRaw: Boolean,
+        outputJpegFile: File,
+        recipe: FilmRecipe,
+        spkStock: FilmStock,
+        frameNumber: Int,
+        exifSummary: Map<String, String>,
+        digitalZoomCrop: Float,
+        wasFlashFired: Boolean,
+        skipGateCrop: Boolean,
+        onProgress: (String) -> Unit
+    ): Boolean {
+        val fotuTwin = findFotuFallbackStock(spkStock) ?: return false
+        AppLogger.w(TAG, "Falling back to Fotufilm Halide CPU spectral engine: ${spkStock.stockId} -> ${fotuTwin.stockId} (isRaw=$isRaw)")
+        onProgress("自动切换 CPU 光谱显影 (${spkStock.name})...")
+        var tempRawJpeg: File? = null
+        return try {
+            val inputForFotu = if (isRaw) {
+                val bmp = DoubleExposureEngine.decodeRawOriginalUpright(sourceFile, maxEdge = 3200) ?: return false
+                val tmp = File(context.cacheDir, "raw_cpu_fb_${System.nanoTime()}.jpg")
+                tempRawJpeg = tmp
+                try {
+                    FileOutputStream(tmp).use { bmp.compress(Bitmap.CompressFormat.JPEG, 96, it) }
+                } finally {
+                    bmp.recycle()
+                }
+                tmp
+            } else {
+                sourceFile
+            }
+            developFileWithFotu(
+                sourceFile = inputForFotu,
+                isRaw = false,
+                outputJpegFile = outputJpegFile,
+                recipe = recipe.copy(paperId = fotuTwin.defaultPaperId),
+                stock = fotuTwin,
+                frameNumber = frameNumber,
+                exifSummary = exifSummary,
+                digitalZoomCrop = digitalZoomCrop,
+                wasFlashFired = wasFlashFired,
+                skipGateCrop = skipGateCrop,
+                onProgress = onProgress
+            )
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "Fotufilm CPU spectral fallback failed for ${spkStock.stockId}", t)
+            false
+        } finally {
+            runCatching { tempRawJpeg?.delete() }
         }
     }
 

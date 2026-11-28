@@ -46,6 +46,8 @@ object FilmBorderRenderer {
         rebateEnabled: Boolean,
         rebateStyle: FilmRebateStyle = if (rebateEnabled) FilmRebateStyle.KODAK_35MM else FilmRebateStyle.OFF,
         whiteBorderEnabled: Boolean = false,
+        whiteBorderExifEnabled: Boolean = false,
+        exifCaption: String = "",
         dateStampStyle: DateStampStyle,
         stockLabel: String,
         frameNumber: Int,
@@ -204,6 +206,8 @@ object FilmBorderRenderer {
             rebateEnabled = rebateEnabled,
             rebateStyle = rebateStyle,
             whiteBorderEnabled = whiteBorderEnabled,
+            whiteBorderExifEnabled = whiteBorderExifEnabled,
+            exifCaption = exifCaption,
             dateStampStyle = dateStampStyle,
             stockLabel = stockLabel,
             frameNumber = frameNumber
@@ -252,6 +256,8 @@ object FilmBorderRenderer {
         rebateEnabled: Boolean,
         rebateStyle: FilmRebateStyle = if (rebateEnabled) FilmRebateStyle.KODAK_35MM else FilmRebateStyle.OFF,
         whiteBorderEnabled: Boolean = false,
+        whiteBorderExifEnabled: Boolean = false,
+        exifCaption: String = "",
         dateStampStyle: DateStampStyle,
         stockLabel: String,
         frameNumber: Int,
@@ -266,7 +272,12 @@ object FilmBorderRenderer {
         }
 
         if (whiteBorderEnabled) {
-            val framed = applyGalleryWhiteBorder(base)
+            val framed = applyGalleryWhiteBorder(
+                source = base,
+                includeExifPlate = whiteBorderExifEnabled,
+                stockLabel = stockLabel,
+                exifCaption = exifCaption
+            )
             if (framed !== base) base.recycle()
             return framed
         }
@@ -321,14 +332,19 @@ object FilmBorderRenderer {
      * - Portrait 3:4 / 2:3 (aspect < 0.82) -> Golden 4:5 (0.80) editorial portrait canvas with crisp
      *   ~3.2% top/bottom breathing margin and elegant left/right whitespace.
      */
-    fun applyGalleryWhiteBorder(source: Bitmap): Bitmap {
+    fun applyGalleryWhiteBorder(
+        source: Bitmap,
+        includeExifPlate: Boolean = false,
+        stockLabel: String = "",
+        exifCaption: String = ""
+    ): Bitmap {
         val w = source.width
         val h = source.height
         if (w <= 0 || h <= 0) return source
 
         val ratio = w.toFloat() / h.toFloat()
         val canvasW: Int
-        val canvasH: Int
+        var canvasH: Int
 
         when {
             // Ultra-wide panoramic (e.g. XPan 65:24): frame cleanly into a 4:3 gallery art print
@@ -369,23 +385,79 @@ object FilmBorderRenderer {
             }
         }
 
+        // Ensure generous museum nameplate footer band when EXIF Film Nameplate is enabled
+        val minPlateBandH = if (includeExifPlate) (min(canvasW, canvasH) * 0.115f).roundToInt().coerceAtLeast(116) else 0
+        val baseTopPad = ((canvasH - h) * 0.5f).roundToInt()
+        val topOffset: Float
+        if (includeExifPlate && baseTopPad < minPlateBandH) {
+            val extraBottom = minPlateBandH - baseTopPad
+            canvasH += extraBottom
+            topOffset = baseTopPad.toFloat()
+        } else if (includeExifPlate) {
+            // Slightly lift image toward optical gallery center above the bottom nameplate
+            topOffset = ((canvasH - h) * 0.44f).coerceAtLeast(min(canvasW, canvasH) * 0.025f)
+        } else {
+            topOffset = (canvasH - h) * 0.5f
+        }
+
         val framed = Bitmap.createBitmap(canvasW, canvasH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(framed)
         canvas.drawColor(Color.WHITE)
 
         val left = (canvasW - w) * 0.5f
-        val top = (canvasH - h) * 0.5f
-        canvas.drawBitmap(source, left, top, null)
+        canvas.drawBitmap(source, left, topOffset, null)
+
+        if (includeExifPlate) {
+            val imgBottom = topOffset + h
+            val footerH = (canvasH - imgBottom).coerceAtLeast(60f)
+            val cx = canvasW * 0.5f
+            val baseSize = (min(canvasW, canvasH) * 0.022f).coerceIn(20f, 58f)
+
+            val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+                color = Color.rgb(24, 24, 28)
+                textSize = baseSize
+                letterSpacing = 0.16f
+                textAlign = Paint.Align.CENTER
+            }
+            val cleanStock = stockLabel.trim().ifEmpty { "35MM FILM" }
+            val line1 = "TRED  ·  ${cleanStock.uppercase(Locale.US)}"
+            val cleanMeta = exifCaption.trim().ifEmpty {
+                SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
+            }
+            val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+                color = Color.rgb(122, 122, 130)
+                textSize = (baseSize * 0.72f).coerceAtLeast(15f)
+                letterSpacing = 0.08f
+                textAlign = Paint.Align.CENTER
+            }
+
+            val lineGap = baseSize * 1.18f
+            val midY = imgBottom + footerH * 0.52f
+            canvas.drawText(line1, cx, midY - lineGap * 0.18f, brandPaint)
+            canvas.drawText(cleanMeta, cx, midY + lineGap * 0.76f, metaPaint)
+        }
         return framed
     }
 
     /**
      * Convenience file-to-file white border helper for SpektraLab native JPEG export outputs.
      */
-    fun applyGalleryWhiteBorderToFile(jpegFile: File): Boolean {
+    fun applyGalleryWhiteBorderToFile(
+        jpegFile: File,
+        includeExifPlate: Boolean = false,
+        stockLabel: String = "",
+        exifCaption: String = ""
+    ): Boolean {
         val src = DoubleExposureEngine.decodeBitmapUpright(jpegFile) ?: return false
         return try {
-            val framed = applyGalleryWhiteBorder(src)
+            val framed = applyGalleryWhiteBorder(
+                source = src,
+                includeExifPlate = includeExifPlate,
+                stockLabel = stockLabel,
+                exifCaption = exifCaption
+            )
             try {
                 java.io.FileOutputStream(jpegFile).use { fos ->
                     framed.compress(Bitmap.CompressFormat.JPEG, 96, fos)

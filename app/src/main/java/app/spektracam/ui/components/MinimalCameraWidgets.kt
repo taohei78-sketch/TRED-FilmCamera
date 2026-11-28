@@ -129,6 +129,7 @@ import app.spektracam.model.FilmRecipe
 import app.spektracam.model.FilmStock
 import app.spektracam.model.ShootingMode
 import app.spektracam.model.ShutterSoundProfile
+import app.spektracam.model.ShutterTimerOption
 import app.spektracam.model.VideoFrameRate
 import app.spektracam.model.VideoResolution
 import app.spektracam.ui.theme.CamColors
@@ -1660,6 +1661,8 @@ fun QuickSettingsSheet(
     framelineEnabled: Boolean,
     doubleExposureEnabled: Boolean,
     histogramEnabled: Boolean,
+    horizonLevelEnabled: Boolean = false,
+    shutterTimer: ShutterTimerOption = ShutterTimerOption.OFF,
     shutterSoundProfile: ShutterSoundProfile,
     videoResolution: VideoResolution,
     videoFrameRate: VideoFrameRate,
@@ -1671,9 +1674,13 @@ fun QuickSettingsSheet(
     onToggleCaptureMode: () -> Unit,
     onToggleSmartExposure: () -> Unit,
     onToggleWhiteBorder: () -> Unit,
+    onToggleWhiteBorderExif: () -> Unit = {},
     onToggleFrameline: () -> Unit,
     onToggleDoubleExposure: () -> Unit,
     onToggleHistogram: () -> Unit,
+    onToggleHorizonLevel: () -> Unit = {},
+    onSelectShutterTimer: (ShutterTimerOption) -> Unit = {},
+    onReplayOnboarding: () -> Unit = {},
     onOpenDoubleExposureStudio: () -> Unit,
     onSelectShutterSound: (ShutterSoundProfile) -> Unit,
     onSelectVideoResolution: (VideoResolution) -> Unit,
@@ -1771,6 +1778,49 @@ fun QuickSettingsSheet(
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
+                    title = "电子水平仪",
+                    subtitle = "取景器居中极细水平线，水平时亮起金色并轻震",
+                    checked = horizonLevelEnabled,
+                    onCheckedChange = { onToggleHorizonLevel() }
+                )
+                SettingsHairline()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 15.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("定时自拍", color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
+                        Text("延迟快门倒计时，适合合影与三脚架慢门", color = Color(0xFF7D7D86), fontSize = 11.sp)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        ShutterTimerOption.entries.forEach { opt ->
+                            val sel = shutterTimer == opt
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (sel) Color(0xFFE8B84B) else Color(0xFF1C1C20))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onSelectShutterTimer(opt)
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = opt.label,
+                                    color = if (sel) Color.Black else Color(0xFFD0D0D6),
+                                    fontSize = 11.sp,
+                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+                SettingsHairline()
+                SettingsSwitchRow(
                     title = "焦段取景框",
                     subtitle = "广角画面内显示 28–85mm 构图白框",
                     checked = framelineEnabled,
@@ -1805,6 +1855,21 @@ fun QuickSettingsSheet(
                     checked = recipe.whiteBorderEnabled,
                     onCheckedChange = { onToggleWhiteBorder() }
                 )
+                AnimatedVisibility(
+                    visible = recipe.whiteBorderEnabled,
+                    enter = expandVertically(tween(180)) + fadeIn(),
+                    exit = shrinkVertically(tween(150)) + fadeOut()
+                ) {
+                    Column {
+                        SettingsHairline()
+                        SettingsSwitchRow(
+                            title = "白框底部 EXIF 胶片铭牌",
+                            subtitle = "底部极细字体印制 TRED · 胶卷名与焦段/快门/ISO",
+                            checked = recipe.whiteBorderExifEnabled,
+                            onCheckedChange = { onToggleWhiteBorderExif() }
+                        )
+                    }
+                }
                 SettingsHairline()
                 SettingsExpandableRow(
                     title = "胶片黑边（13 款 1:1 复原）",
@@ -2234,6 +2299,15 @@ fun QuickSettingsSheet(
 
             // 5. 帮助与关于
             SettingsSection(title = "帮助与关于") {
+                SettingsNavRow(
+                    title = "重新播放新手引导动画",
+                    trailingValue = "6 步演示",
+                    onClick = {
+                        onDismiss()
+                        onReplayOnboarding()
+                    }
+                )
+                SettingsHairline()
                 SettingsNavRow(
                     title = "新手上手教程",
                     trailingValue = "",

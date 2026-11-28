@@ -54,10 +54,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Filter
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MotionPhotosOn
 import androidx.compose.material.icons.outlined.Pause
@@ -86,6 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -103,6 +106,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.FileProvider
 import app.spektracam.engine.DoubleExposureEngine
 import app.spektracam.engine.FilmBorderRenderer
@@ -134,6 +138,8 @@ fun FilmRollScreen(
     stocks: List<FilmStock>,
     papersForStock: (FilmStock) -> List<PaperMedium>,
     onBack: () -> Unit,
+    onImportAlbumPhoto: () -> Unit = {},
+    onGenerateContactSheet: (List<String>) -> Unit = {},
     onOpenDoubleExposureStudio: () -> Unit,
     onRedevelop: (String, FilmRecipe) -> Unit,
     onRedevelopDoubleExposure: (String, FilmRecipe, DoubleExposureMode, Float, Boolean) -> Unit,
@@ -143,21 +149,29 @@ fun FilmRollScreen(
 ) {
     var viewerStartIndex by remember { mutableStateOf<Int?>(null) }
     var editingJob by remember { mutableStateOf<DevelopJob?>(null) }
+    var contactSelectMode by remember { mutableStateOf(false) }
+    var selectedForContact by remember { mutableStateOf<List<String>>(emptyList()) }
 
     // If all photos were deleted while viewing, close viewer cleanly
     LaunchedEffect(jobs.size) {
         if (jobs.isEmpty()) {
             viewerStartIndex = null
             editingJob = null
+            contactSelectMode = false
+            selectedForContact = emptyList()
         } else if (viewerStartIndex != null && viewerStartIndex!! >= jobs.size) {
             viewerStartIndex = jobs.lastIndex
         }
     }
 
-    BackHandler(enabled = editingJob != null || viewerStartIndex != null) {
+    BackHandler(enabled = editingJob != null || viewerStartIndex != null || contactSelectMode) {
         when {
             editingJob != null -> editingJob = null
             viewerStartIndex != null -> viewerStartIndex = null
+            contactSelectMode -> {
+                contactSelectMode = false
+                selectedForContact = emptyList()
+            }
         }
     }
 
@@ -215,27 +229,66 @@ fun FilmRollScreen(
                 }
 
                 Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF151518))
-                        .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
-                        .clickable(onClick = onOpenDoubleExposureStudio)
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Layers,
-                        contentDescription = null,
-                        tint = Color(0xFFEAEAEF),
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = "双图重曝",
-                        color = Color(0xFFEAEAEF),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    // Single-photo Album Import -> Darkroom Develop
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF151518))
+                            .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
+                            .clickable(onClick = onImportAlbumPhoto)
+                            .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "导入冲洗", tint = Color(0xFFE8B84B), modifier = Modifier.size(14.dp))
+                        Text("导入", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    }
+
+                    // 35mm Darkroom Contact Sheet multi-select toggle
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (contactSelectMode) Color(0xFFE8B84B) else Color(0xFF151518))
+                            .border(0.6.dp, if (contactSelectMode) Color(0xFFE8B84B) else Color(0xFF282830), RoundedCornerShape(999.dp))
+                            .clickable {
+                                contactSelectMode = !contactSelectMode
+                                if (!contactSelectMode) selectedForContact = emptyList()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.GridView,
+                            contentDescription = "暗房印样",
+                            tint = if (contactSelectMode) Color.Black else Color(0xFFEAEAEF),
+                            modifier = Modifier.size(13.5.dp)
+                        )
+                        Text(
+                            text = if (contactSelectMode) "取消" else "印样",
+                            color = if (contactSelectMode) Color.Black else Color(0xFFEAEAEF),
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+
+                    // Two-Photo Double Exposure Studio
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFF151518))
+                            .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
+                            .clickable(onClick = onOpenDoubleExposureStudio)
+                            .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(Icons.Outlined.Layers, contentDescription = "双图重曝", tint = Color(0xFFEAEAEF), modifier = Modifier.size(13.5.dp))
+                        Text("重曝", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    }
                 }
             }
 
@@ -244,22 +297,92 @@ fun FilmRollScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("还没有照片", color = Color(0xFFDCDCE2), fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
-                        Text("返回拍摄，或点击右上角「双图重曝」合成照片", color = Color(0xFF72727C), fontSize = 12.sp)
+                        Text("返回拍摄，或点击右上角「导入」将相册旧图冲成胶片", color = Color(0xFF72727C), fontSize = 12.sp)
                     }
                 }
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = if (contactSelectMode) 96.dp else 20.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     itemsIndexed(jobs, key = { _, job -> job.id }) { index, job ->
+                        val selOrder = if (contactSelectMode) selectedForContact.indexOf(job.id) + 1 else 0
                         MinimalGalleryTile(
                             job = job,
-                            onClick = { viewerStartIndex = index }
+                            selectionIndex = selOrder,
+                            selectionMode = contactSelectMode,
+                            onClick = {
+                                if (contactSelectMode) {
+                                    if (!job.isVideo && job.status == DevelopStatus.DONE) {
+                                        selectedForContact = if (job.id in selectedForContact) {
+                                            selectedForContact - job.id
+                                        } else if (selectedForContact.size < 9) {
+                                            selectedForContact + job.id
+                                        } else selectedForContact
+                                    }
+                                } else {
+                                    viewerStartIndex = index
+                                }
+                            }
                         )
                     }
+                }
+            }
+        }
+
+        // Contact Sheet Multi-Select Bottom Action Dock
+        AnimatedVisibility(
+            visible = contactSelectMode && viewerStartIndex == null && editingJob == null,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
+            exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xEE141418))
+                    .border(0.75.dp, Color(0xFFE8B84B).copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    Text(
+                        text = "35mm 暗房接触印样",
+                        color = Color(0xFFF5F3EE),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "已选 ${selectedForContact.size} / 9 张（选择 2–9 张拼接齿孔底片页）",
+                        color = Color(0xFF9C9CA6),
+                        fontSize = 10.5.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (selectedForContact.size >= 2) Color(0xFFE8B84B) else Color(0xFF2A2A32))
+                        .clickable(enabled = selectedForContact.size >= 2) {
+                            val picked = selectedForContact
+                            contactSelectMode = false
+                            selectedForContact = emptyList()
+                            onGenerateContactSheet(picked)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 7.5.dp)
+                ) {
+                    Text(
+                        text = "生成印样",
+                        color = if (selectedForContact.size >= 2) Color.Black else Color(0xFF70707A),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
@@ -311,7 +434,12 @@ fun FilmRollScreen(
 }
 
 @Composable
-private fun MinimalGalleryTile(job: DevelopJob, onClick: () -> Unit) {
+private fun MinimalGalleryTile(
+    job: DevelopJob,
+    selectionIndex: Int = 0,
+    selectionMode: Boolean = false,
+    onClick: () -> Unit
+) {
     var bmp by remember(job.outputPath, job.status, job.isVideo) { mutableStateOf<Bitmap?>(null) }
 
     LaunchedEffect(job.outputPath, job.status, job.isVideo) {
@@ -344,6 +472,42 @@ private fun MinimalGalleryTile(job: DevelopJob, onClick: () -> Unit) {
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+        }
+
+        if (selectionMode) {
+            val isSelectable = !job.isVideo && job.status == DevelopStatus.DONE
+            if (!isSelectable) {
+                Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)))
+            } else {
+                if (selectionIndex > 0) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .border(2.dp, Color(0xFFE8B84B), RoundedCornerShape(2.dp))
+                            .background(Color(0x28E8B84B))
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(22.dp)
+                        .clip(CircleShape)
+                        .background(if (selectionIndex > 0) Color(0xFFE8B84B) else Color(0x88141418))
+                        .border(1.2.dp, if (selectionIndex > 0) Color(0xFFE8B84B) else Color.White.copy(alpha = 0.72f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selectionIndex > 0) {
+                        Text(
+                            text = selectionIndex.toString(),
+                            color = Color.Black,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
         }
 
         // Whisper-quiet corner indicators ONLY when special media type
@@ -511,7 +675,9 @@ private fun SwipeablePhotoViewer(
             visible = !immersiveMode,
             enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { -it / 3 },
             exit = fadeOut(tween(160)) + slideOutVertically(tween(180)) { -it / 3 },
-            modifier = Modifier.align(Alignment.TopCenter)
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(2f)
         ) {
             Box(
                 modifier = Modifier
@@ -940,9 +1106,12 @@ private fun ViewerMediaPage(
             contentAlignment = Alignment.Center
         ) {
             AndroidView(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds(),
                 factory = { ctx ->
                     VideoView(ctx).apply {
+                        setZOrderOnTop(false)
                         setVideoURI(Uri.fromFile(File(job.outputPath)))
                         setOnPreparedListener { mp ->
                             mp.isLooping = true
@@ -1062,12 +1231,14 @@ private fun ViewerMediaPage(
             AndroidView(
                 modifier = Modifier
                     .fillMaxSize()
+                    .clipToBounds()
                     .graphicsLayer {
                         scaleX = liveScale
                         scaleY = liveScale
                     },
                 factory = { ctx ->
                     VideoView(ctx).apply {
+                        setZOrderOnTop(false)
                         setVideoURI(Uri.fromFile(File(mvPath)))
                         setOnPreparedListener { mp ->
                             mp.isLooping = false

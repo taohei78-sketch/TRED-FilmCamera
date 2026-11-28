@@ -12,6 +12,7 @@ app/build/
 captures/
 .cxx/
 .externalNativeBuild/
+*.apk
 
 # Local machine SDK / IDE configs (contain local filesystem paths)
 local.properties

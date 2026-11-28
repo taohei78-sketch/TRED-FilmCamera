@@ -33,9 +33,61 @@ object MechanicalShutterSound {
     private const val SAMPLE_RATE = 44100
 
     private val pcmCache = ConcurrentHashMap<ShutterSoundProfile, ShortArray>()
+    private var tickNormalPcm: ShortArray? = null
+    private var tickFinalPcm: ShortArray? = null
 
     @Volatile
     var activeProfile: ShutterSoundProfile = ShutterSoundProfile.LEICA_M
+
+    fun playCountdownTick(isFinalSecond: Boolean = false) {
+        if (activeProfile.isSilent) return
+        Thread {
+            try {
+                val pcm = if (isFinalSecond) {
+                    tickFinalPcm ?: renderCountdownTick(freqHz = 2580.0).also { tickFinalPcm = it }
+                } else {
+                    tickNormalPcm ?: renderCountdownTick(freqHz = 1820.0).also { tickNormalPcm = it }
+                }
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val format = AudioFormat.Builder()
+                    .setSampleRate(SAMPLE_RATE)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+                val minBuf = AudioTrack.getMinBufferSize(
+                    SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                )
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(maxOf(minBuf, pcm.size * 2))
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+                track.write(pcm, 0, pcm.size)
+                track.play()
+                Thread.sleep(90L)
+                runCatching { track.stop() }
+                track.release()
+            } catch (_: Throwable) { }
+        }.start()
+    }
+
+    private fun renderCountdownTick(freqHz: Double): ShortArray {
+        val total = (SAMPLE_RATE * 65) / 1000
+        val out = ShortArray(total)
+        for (i in 0 until total) {
+            val t = i.toDouble() / SAMPLE_RATE
+            val env = (1.0 - exp(-t * 1100.0)) * exp(-t * 72.0)
+            val s = (sin(2.0 * PI * freqHz * t) * 0.42 + sin(2.0 * PI * freqHz * 2.0 * t) * 0.12) * env
+            out[i] = (tanh(s) * 0.72 * Short.MAX_VALUE).toInt().toShort()
+        }
+        return out
+    }
 
     fun play(profileOverride: ShutterSoundProfile? = null) {
         val target = profileOverride ?: activeProfile

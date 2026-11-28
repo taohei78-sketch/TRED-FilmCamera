@@ -55,6 +55,13 @@ enum class ShootingMode(val label: String, val shortLabel: String) {
     VIDEO("视频", "视频")
 }
 
+enum class ShutterTimerOption(val seconds: Int, val label: String) {
+    OFF(0, "关"),
+    SEC_3(3, "3s"),
+    SEC_5(5, "5s"),
+    SEC_10(10, "10s")
+}
+
 enum class ShutterSoundProfile(
     val label: String,
     val subtitle: String,
@@ -235,6 +242,7 @@ data class FilmRecipe(
     val rebateEnabled: Boolean = false,
     val rebateStyle: FilmRebateStyle = FilmRebateStyle.OFF,
     val whiteBorderEnabled: Boolean = false,
+    val whiteBorderExifEnabled: Boolean = false,
     val dateStampStyle: DateStampStyle = DateStampStyle.OFF,
     val captureMode: CapturePipelineMode = CapturePipelineMode.SPECTRAL_RAW,
     val smartExposureEnabled: Boolean = true,

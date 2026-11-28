@@ -31,6 +31,9 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -75,21 +78,25 @@ fun FilmCatalogSheet(
     stocks: List<FilmStock>,
     selectedUid: String,
     customPresets: List<CustomPreset> = emptyList(),
+    favoriteStockUids: Set<String> = emptySet(),
+    onToggleFavorite: ((String) -> Unit)? = null,
     onApplyPreset: ((CustomPreset) -> Unit)? = null,
     onSelect: (FilmStock) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val haptic = LocalHapticFeedback.current
     var query by remember { mutableStateOf("") }
     var engineFilter by remember { mutableStateOf<EngineType?>(null) }
     var categoryFilter by remember { mutableStateOf(FilmCategory.RECOMMENDED) }
+    var favoritesOnly by remember { mutableStateOf(false) }
 
     val recommendedRank = remember {
         RecommendedLookCatalog.ORDERED_UIDS.withIndex().associate { it.value to it.index }
     }
 
-    val filtered = remember(stocks, query, engineFilter, categoryFilter, recommendedRank) {
+    val filtered = remember(stocks, query, engineFilter, categoryFilter, favoritesOnly, favoriteStockUids, recommendedRank) {
         val trimmed = query.trim()
         val base = if (trimmed.isNotBlank()) {
             // Search always searches across ALL 104 looks regardless of active tab
@@ -101,6 +108,9 @@ fun FilmCatalogSheet(
                         st.category.label.contains(trimmed, true) ||
                         st.engine.displayName.contains(trimmed, true))
             }
+        } else if (favoritesOnly) {
+            stocks.filter { it.uid in favoriteStockUids }
+                .sortedBy { recommendedRank[it.uid] ?: 9999 }
         } else if (categoryFilter == FilmCategory.RECOMMENDED && engineFilter == null) {
             stocks
                 .filter { it.uid in recommendedRank }
@@ -115,7 +125,8 @@ fun FilmCatalogSheet(
                 }
                 engineOk && catOk
             }.sortedWith(
-                compareBy<FilmStock> { recommendedRank[it.uid] ?: 9999 }
+                compareBy<FilmStock> { if (it.uid in favoriteStockUids) 0 else 1 }
+                    .thenBy { recommendedRank[it.uid] ?: 9999 }
             )
         }
         base
@@ -271,13 +282,24 @@ fun FilmCatalogSheet(
 
                     Spacer(Modifier.height(7.dp))
 
-                    // Category filter pills (leading with "精选推荐"!)
+                    // Category filter pills (leading with "我的收藏" & "精选推荐"!)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (onToggleFavorite != null) {
+                            CatalogFilterPill(
+                                label = if (favoriteStockUids.isEmpty()) "★ 收藏" else "★ 收藏 (${favoriteStockUids.size})",
+                                selected = favoritesOnly,
+                                accent = CamColors.KodakAmber,
+                                onClick = {
+                                    favoritesOnly = !favoritesOnly
+                                    if (favoritesOnly) engineFilter = null
+                                }
+                            )
+                        }
                         FilmCategory.entries.forEach { cat ->
                             val pillAccent = when (cat) {
                                 FilmCategory.RECOMMENDED -> CamColors.KodakAmber
@@ -286,9 +308,10 @@ fun FilmCatalogSheet(
                             }
                             CatalogFilterPill(
                                 label = if (cat == FilmCategory.RECOMMENDED) "★ ${cat.label}" else cat.label,
-                                selected = categoryFilter == cat,
+                                selected = !favoritesOnly && categoryFilter == cat,
                                 accent = pillAccent,
                                 onClick = {
+                                    favoritesOnly = false
                                     categoryFilter = cat
                                     if (cat == FilmCategory.RECOMMENDED) engineFilter = null
                                 }
@@ -340,29 +363,55 @@ fun FilmCatalogSheet(
                             horizontalAlignment = Alignment.End,
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (isSelected) {
-                                Icon(
-                                    imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "已选中",
-                                    tint = accent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            } else if (recRank != null && recRank < 4) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(CamColors.KodakAmber.copy(alpha = 0.18f))
-                                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                ) {
-                                    Icon(Icons.Default.Star, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(9.dp))
-                                    Text(
-                                        text = if (recRank < 2) "主打" else "推荐",
-                                        color = CamColors.KodakAmber,
-                                        fontSize = 8.5.sp,
-                                        fontWeight = FontWeight.Bold
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.CheckCircle,
+                                        contentDescription = "已选中",
+                                        tint = accent,
+                                        modifier = Modifier.size(16.dp)
                                     )
+                                } else if (recRank != null && recRank < 4) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(CamColors.KodakAmber.copy(alpha = 0.18f))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Icon(Icons.Default.Star, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(9.dp))
+                                        Text(
+                                            text = if (recRank < 2) "主打" else "推荐",
+                                            color = CamColors.KodakAmber,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                if (onToggleFavorite != null) {
+                                    val isFav = stock.uid in favoriteStockUids
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (isFav) CamColors.KodakAmber.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.05f))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onToggleFavorite(stock.uid)
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
+                                            contentDescription = if (isFav) "取消收藏" else "收藏胶卷",
+                                            tint = if (isFav) CamColors.KodakAmber else CamColors.SilverMuted.copy(alpha = 0.72f),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
                             Box(
