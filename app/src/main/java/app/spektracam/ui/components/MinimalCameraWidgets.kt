@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.ExpandLess
@@ -68,6 +69,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Style
@@ -85,6 +87,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -114,6 +117,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import app.spektracam.BuildConfig
 import app.spektracam.model.CameraLensOption
 import app.spektracam.model.CameraUiStyle
@@ -127,6 +132,7 @@ import app.spektracam.model.ShutterSoundProfile
 import app.spektracam.model.VideoFrameRate
 import app.spektracam.model.VideoResolution
 import app.spektracam.ui.theme.CamColors
+import app.spektracam.util.DownloadMirrorInfo
 import app.spektracam.util.UpdateCheckState
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -1691,6 +1697,17 @@ fun QuickSettingsSheet(
     var expandShutter by remember { mutableStateOf(false) }
     var expandVideo by remember { mutableStateOf(false) }
     var expandGroups by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var userRequestedUpdateCheck by remember { mutableStateOf(false) }
+
+    LaunchedEffect(updateCheckState) {
+        if (userRequestedUpdateCheck && updateCheckState !is UpdateCheckState.Checking && updateCheckState !is UpdateCheckState.Idle) {
+            userRequestedUpdateCheck = false
+            if (updateCheckState is UpdateCheckState.UpdateAvailable || updateCheckState is UpdateCheckState.OfflineOrNoRelease) {
+                showUpdateDialog = true
+            }
+        }
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -2115,13 +2132,14 @@ fun QuickSettingsSheet(
 
                 SettingsHairline()
 
-                // Real-time Check for Updates Row
+                // Real-time Check for Updates Row + Dedicated 4-Channel Download Dialog!
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(enabled = updateCheckState !is UpdateCheckState.Checking) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                userRequestedUpdateCheck = true
                                 onCheckForUpdates()
                             }
                             .padding(horizontal = 15.dp, vertical = 13.dp),
@@ -2131,52 +2149,84 @@ fun QuickSettingsSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("检测更新", color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
                             val sub = when (updateCheckState) {
-                                is UpdateCheckState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-                                is UpdateCheckState.Checking -> "正在实时检查最新版本..."
+                                is UpdateCheckState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 点此检测新版"
+                                is UpdateCheckState.Checking -> "正在连接多节点实时检查最新版本..."
                                 is UpdateCheckState.UpToDate -> "已是最新版本 v${updateCheckState.currentVersion} (${updateCheckState.checkedAt})"
-                                is UpdateCheckState.UpdateAvailable -> "发现新版本 v${updateCheckState.latestVersion}"
+                                is UpdateCheckState.UpdateAvailable -> "发现新版本 v${updateCheckState.latestVersion} · 点击下方查看下载"
                                 is UpdateCheckState.OfflineOrNoRelease -> updateCheckState.hint
                             }
                             Text(
                                 text = sub,
-                                color = if (updateCheckState is UpdateCheckState.UpdateAvailable) Color(0xFFD4A955) else Color(0xFF7D7D86),
+                                color = if (updateCheckState is UpdateCheckState.UpdateAvailable) Color(0xFFE8B84B) else Color(0xFF7D7D86),
                                 fontSize = 11.sp
                             )
                         }
                         if (updateCheckState is UpdateCheckState.Checking) {
                             CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.8.dp, color = Color.White)
                         } else {
-                            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = Color(0xFF8E8E96), modifier = Modifier.size(17.dp))
+                            Icon(
+                                Icons.Default.SystemUpdate,
+                                contentDescription = null,
+                                tint = if (updateCheckState is UpdateCheckState.UpdateAvailable) Color(0xFFE8B84B) else Color(0xFF8E8E96),
+                                modifier = Modifier.size(17.dp)
+                            )
                         }
                     }
 
                     if (updateCheckState is UpdateCheckState.UpdateAvailable) {
-                        Column(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(Color(0xFF101012))
-                                .padding(horizontal = 15.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showUpdateDialog = true
+                                }
+                                .padding(horizontal = 15.dp, vertical = 11.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = updateCheckState.releaseNotes,
-                                color = Color(0xFFC8C8D0),
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "新版本 v${updateCheckState.latestVersion} 已就绪",
+                                    color = Color(0xFFE8B84B),
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "支持 GitHub 直连 · 夸克 / 百度 / 迅雷三网盘一键跳转",
+                                    color = Color(0xFF94949D),
+                                    fontSize = 10.5.sp
+                                )
+                            }
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(Color(0xFFF2F2F4))
-                                    .clickable {
-                                        runCatching {
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateCheckState.downloadUrl)))
-                                        }
-                                    }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                                    .background(Color(0xFFE8B84B))
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text("前往下载 v${updateCheckState.latestVersion}", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("立即下载", color = Color.Black, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
+                        }
+                    } else if (updateCheckState is UpdateCheckState.UpToDate || updateCheckState is UpdateCheckState.OfflineOrNoRelease) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF101012))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showUpdateDialog = true
+                                }
+                                .padding(horizontal = 15.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "打开安装包下载渠道（GitHub / 夸克 / 百度 / 迅雷）",
+                                color = Color(0xFFA6A6B0),
+                                fontSize = 11.5.sp
+                            )
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF707078), modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -2211,6 +2261,301 @@ fun QuickSettingsSheet(
                     }
                 )
             }
+        }
+    }
+
+    if (showUpdateDialog) {
+        UpdateDownloadDialog(
+            state = updateCheckState,
+            onDismiss = { showUpdateDialog = false }
+        )
+    }
+}
+
+/**
+ * Sleek Editorial Monochrome Update & Multi-Channel Download Dialog:
+ * Pops up automatically when a new version is detected (or when user opens download channels), displaying:
+ * - Current -> Latest version transition badge & release notes
+ * - 4 one-tap download channels: GitHub Direct APK + Quark + Baidu (auto-copies code) + Xunlei (auto-copies code)
+ */
+@Composable
+private fun UpdateDownloadDialog(
+    state: UpdateCheckState,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val mirrors = when (state) {
+        is UpdateCheckState.UpdateAvailable -> state.mirrors
+        is UpdateCheckState.UpToDate -> state.mirrors
+        is UpdateCheckState.OfflineOrNoRelease -> state.mirrors
+        else -> DownloadMirrorInfo()
+    }
+    val hasNew = state is UpdateCheckState.UpdateAvailable
+    val latestVer = (state as? UpdateCheckState.UpdateAvailable)?.latestVersion ?: BuildConfig.VERSION_NAME
+    val notesText = when (state) {
+        is UpdateCheckState.UpdateAvailable -> state.releaseNotes
+        is UpdateCheckState.OfflineOrNoRelease -> state.hint
+        else -> "当前已是最新正式版，你也可以通过下方任意渠道获取或分享安装包。"
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF111114))
+                .border(0.75.dp, Color(0xFF28282F), RoundedCornerShape(22.dp))
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = if (hasNew) "发现新版本" else "版本下载渠道",
+                            color = Color(0xFFF5F5F7),
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (hasNew) Color(0xFFE8B84B) else Color(0xFF222228))
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "v$latestVer",
+                                color = if (hasNew) Color.Black else Color(0xFFD0D0D8),
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                    }
+                    Text(
+                        text = if (hasNew) "当前 v${BuildConfig.VERSION_NAME}  →  最新 v$latestVer" else "当前安装版本 v${BuildConfig.VERSION_NAME}",
+                        color = Color(0xFF8A8A94),
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1D1D22))
+                        .clickable { onDismiss() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color(0xFFB4B4BC), modifier = Modifier.size(16.dp))
+                }
+            }
+
+            if (notesText.isNotBlank()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF18181D))
+                        .border(0.5.dp, Color(0xFF25252C), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = notesText,
+                        color = Color(0xFFCBCBD4),
+                        fontSize = 11.5.sp,
+                        lineHeight = 17.sp,
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "选择下载方式（国内用户推荐网盘直达）",
+                    color = Color(0xFF7D7D86),
+                    fontSize = 11.sp
+                )
+
+                UpdateChannelCard(
+                    title = "GitHub 官方直连",
+                    subtitle = if (mirrors.githubApkUrl.endsWith(".apk", true)) "直链下载最新 APK 安装包" else "前往 GitHub Releases 页面",
+                    badgeText = "直连",
+                    highlight = true,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        openDownloadUrl(context, mirrors.githubApkUrl, null, "正在打开 GitHub 下载...")
+                    }
+                )
+
+                UpdateChannelCard(
+                    title = "夸克网盘",
+                    subtitle = "国内免翻墙高速下载 · 无需提取码",
+                    badgeText = "推荐",
+                    highlight = false,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        openDownloadUrl(context, mirrors.quarkUrl, null, "正在跳转夸克网盘...")
+                    }
+                )
+
+                UpdateChannelCard(
+                    title = "百度网盘",
+                    subtitle = "提取码 ${mirrors.baiduCode} · 点击自动复制并跳转",
+                    badgeText = mirrors.baiduCode,
+                    highlight = false,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        openDownloadUrl(context, mirrors.baiduUrl, mirrors.baiduCode, "已复制提取码 ${mirrors.baiduCode}，正在跳转百度网盘")
+                    }
+                )
+
+                UpdateChannelCard(
+                    title = "迅雷云盘",
+                    subtitle = "提取码 ${mirrors.xunleiCode} · 点击自动复制并跳转",
+                    badgeText = mirrors.xunleiCode,
+                    highlight = false,
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        openDownloadUrl(context, mirrors.xunleiUrl, mirrors.xunleiCode, "已复制提取码 ${mirrors.xunleiCode}，正在跳转迅雷云盘")
+                    }
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "查看 GitHub 发布详情",
+                    color = Color(0xFF9A9AA6),
+                    fontSize = 11.5.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable {
+                            openDownloadUrl(context, mirrors.githubReleaseUrl, null, "正在打开 GitHub Release 页面")
+                        }
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xFF202026))
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 16.dp, vertical = 7.dp)
+                ) {
+                    Text("稍后再说", color = Color(0xFFE4E4EA), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateChannelCard(
+    title: String,
+    subtitle: String,
+    badgeText: String,
+    highlight: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (highlight) Color(0xFF1F1C14) else Color(0xFF18181D))
+            .border(
+                width = if (highlight) 0.85.dp else 0.6.dp,
+                color = if (highlight) Color(0xFFE8B84B).copy(alpha = 0.65f) else Color(0xFF26262E),
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 11.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = if (highlight) Icons.Default.CloudDownload else Icons.Default.OpenInNew,
+                contentDescription = null,
+                tint = if (highlight) Color(0xFFE8B84B) else Color(0xFFB4B4BE),
+                modifier = Modifier.size(18.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = title,
+                    color = Color(0xFFF4F4F6),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    color = Color(0xFF8C8C96),
+                    fontSize = 10.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (highlight) Color(0xFFE8B84B) else Color(0xFF25252D))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = badgeText,
+                color = if (highlight) Color.Black else Color(0xFFDCDCE2),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+    }
+}
+
+private fun openDownloadUrl(context: Context, url: String, copyCode: String?, toastMsg: String) {
+    if (!copyCode.isNullOrBlank()) {
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("TRED 提取码", copyCode))
+        }
+    }
+    val ok = runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+    Toast.makeText(
+        context,
+        if (ok) toastMsg else "链接已复制，请粘贴至浏览器打开",
+        Toast.LENGTH_SHORT
+    ).show()
+    if (!ok) {
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("TRED 下载链接", url))
         }
     }
 }

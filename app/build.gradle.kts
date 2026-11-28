@@ -12,8 +12,8 @@ android {
         applicationId = "app.spektracam"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "2.7.1"
+        versionCode = 23
+        versionName = "2.7.3"
 
         ndk {
             abiFilters += listOf("arm64-v8a")
