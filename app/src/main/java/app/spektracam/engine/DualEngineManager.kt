@@ -1,0 +1,1214 @@
+// SpektraCam - Dual Spectral Engine Film Camera for Android
+// Based on SAINTTaiYi/SpektraLab-Android (GPL-3.0-or-later)
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.spektracam.engine
+
+import android.app.ActivityManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.util.Log
+import androidx.exifinterface.media.ExifInterface
+import app.spektracam.BuildConfig
+import app.spektracam.model.DateStampStyle
+import app.spektracam.model.EngineType
+import app.spektracam.model.FilmCategory
+import app.spektracam.model.FilmGate
+import app.spektracam.model.FilmRecipe
+import app.spektracam.model.FilmStock
+import app.spektracam.model.PaperMedium
+import app.spektralab.DeviceProbe
+import app.spektralab.SelfHeal
+import app.spektralab.engine.FotuFilm
+import app.spektralab.engine.SpektraLabEngine
+import app.spektracam.util.AppLogger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+/**
+ * Unified manager for both physical spectral engines:
+ * 1) SpektraLab (Vulkan GPU compute, 25 stocks + 9 papers)
+ * 2) Fotufilm (Halide AOT CPU, 47 stocks + 14 media)
+ */
+class DualEngineManager(private val context: Context) {
+
+    companion object {
+        private const val TAG = "DualEngineManager"
+        private const val ASSETS_VERSION = "1.0.0-r1"
+
+        // Exact 7 stocks from SAINTTaiYi/SpektraLab-Android where hue_correction is pinned off (0.0)
+        // because their green spectral drift is opposite to the calibration table.
+        private val HUE_FIX_UNSUPPORTED = setOf(
+            "kodak_vision3_200t",
+            "kodak_vision3_250d",
+            "kodak_vision3_500t",
+            "kodak_vision3_50d",
+            "cinestill_800t",
+            "kodak_verita_200d",
+            "fujifilm_pro_400h"
+        )
+    }
+
+    private val initMutex = Mutex()
+    private val spkRenderMutex = Mutex()
+    private val fotuRenderMutex = Mutex()
+
+    @Volatile
+    private var spkEngine: SpektraLabEngine? = null
+    @Volatile
+    private var spkResourcesDir: File? = null
+    @Volatile
+    private var fotuResourcesDir: File? = null
+
+    private val _ready = MutableStateFlow(false)
+    val ready: StateFlow<Boolean> = _ready.asStateFlow()
+
+    private val _initStatus = MutableStateFlow("正在准备胶片与色彩库...")
+    val initStatus: StateFlow<String> = _initStatus.asStateFlow()
+
+    private val _stocks = MutableStateFlow<List<FilmStock>>(emptyList())
+    val stocks: StateFlow<List<FilmStock>> = _stocks.asStateFlow()
+
+    private val _spkPapers = MutableStateFlow<List<PaperMedium>>(emptyList())
+    val spkPapers: StateFlow<List<PaperMedium>> = _spkPapers.asStateFlow()
+
+    private val _fotuStockObjects = mutableMapOf<String, FotuFilm.Stock>()
+    private val _engineDiagnostics = MutableStateFlow("")
+    val engineDiagnostics: StateFlow<String> = _engineDiagnostics.asStateFlow()
+
+    suspend fun ensureInitialized() {
+        if (_ready.value) return
+        initMutex.withLock {
+            if (_ready.value) return
+            withContext(Dispatchers.IO) {
+                try {
+                    _initStatus.value = "加载胶片档案..."
+                    loadCatalogs()
+
+                    _initStatus.value = "准备暗房胶片资源..."
+                    val spkDir = File(context.filesDir, "resources")
+                    unpackAssetTree("resources", spkDir, ASSETS_VERSION)
+                    spkResourcesDir = spkDir
+
+                    _initStatus.value = "准备银盐胶卷资源..."
+                    val fotuDir = File(context.filesDir, "fotufilm")
+                    FotuFilm.unpack(context, fotuDir, ASSETS_VERSION)
+                    fotuResourcesDir = fotuDir
+
+                    _initStatus.value = "启动暗房显影引擎..."
+                    val diagBuilder = StringBuilder()
+                    try {
+                        SpektraLabEngine.prepare(context.applicationInfo.nativeLibraryDir)
+                        // Official SpektraLab-Android adaptation: native crash handler + GPU DeviceProbe + SelfHeal + canary
+                        runCatching {
+                            SpektraLabEngine.installCrashHandler(File(context.filesDir, "native-crash.txt").absolutePath)
+                        }
+                        val vkLog = File(context.cacheDir, "spk-vk.log").apply { delete() }
+                        val created = SpektraLabEngine.create(spkDir.absolutePath, vkLog.absolutePath)
+                        spkEngine = created
+                        val probe = DeviceProbe.parse(runCatching { created.deviceProfile() }.getOrDefault("{}"))
+                        runCatching {
+                            SelfHeal.identify(if (probe.valid) probe.device else null, BuildConfig.VERSION_CODE)
+                        }
+                        runCatching {
+                            val canaryJson = created.probeCanary(DeviceProbe.CANARY_NEED_BYTES)
+                            probe.applyCanary(canaryJson)
+                        }
+                        diagBuilder.append("Vulkan: ").append(SpektraLabEngine.buildInfo())
+                            .append("\nGPU: ").append(probe.describe())
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "SpektraLab Vulkan engine init failed", t)
+                        diagBuilder.append("Vulkan init error: ${t.message}")
+                    }
+                    try {
+                        diagBuilder.append("\nFotufilm: ").append(FotuFilm.buildInfo(context))
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Fotufilm info error", t)
+                    }
+                    val lastCrash = File(context.filesDir, "last-crash.txt")
+                    if (lastCrash.isFile) {
+                        diagBuilder.append("\nLast Crash:\n").append(lastCrash.readText().take(600))
+                    }
+                    val diagText = diagBuilder.toString()
+                    _engineDiagnostics.value = diagText
+                    AppLogger.setEngineSummary(diagText)
+                    AppLogger.i(TAG, "Dual engine initialized (${_stocks.value.size} stocks):\n$diagText")
+                    _initStatus.value = "已就绪 (${_stocks.value.size} 款风格)"
+                    _ready.value = true
+                } catch (t: Throwable) {
+                    AppLogger.e(TAG, "Engine initialization failed", t)
+                    _initStatus.value = "引擎初始化异常: ${t.message}"
+                }
+            }
+        }
+    }
+
+    fun getStockByUid(uid: String): FilmStock? = _stocks.value.firstOrNull { it.uid == uid }
+
+    fun papersFor(stock: FilmStock): List<PaperMedium> {
+        return when (stock.engine) {
+            EngineType.OPEN_CAMERA -> OpenDrtCameraEngine.FINISH_MEDIA
+            EngineType.SPEKTRALAB -> {
+                if (stock.isPositive) {
+                    listOf(PaperMedium("__scan__", "反转片直扫 · 无相纸", EngineType.SPEKTRALAB))
+                } else {
+                    val list = _spkPapers.value.toMutableList()
+                    list.add(PaperMedium("__scan__", "数字直扫 · 无相纸", EngineType.SPEKTRALAB))
+                    list
+                }
+            }
+            EngineType.FOTUFILM -> {
+                val fotuStock = _fotuStockObjects[stock.stockId]
+                val mediaIds = if (fotuStock != null) {
+                    FotuFilm.mediaFor(fotuStock)
+                } else {
+                    listOf(FotuFilm.defaultMedium(stock.stockId))
+                }
+                mediaIds.map { id ->
+                    PaperMedium(id, FotuFilm.mediumLabel(id), EngineType.FOTUFILM)
+                }
+            }
+        }
+    }
+
+    private fun loadCatalogs() {
+        val loadedStocks = mutableListOf<FilmStock>()
+        val loadedSpkPapers = mutableListOf<PaperMedium>()
+
+        // 0) TRED OpenDRT Flagship Camera Looks (32 Clear / Gloam / DAZZ / CCD / Fuji / Leica / Ricoh / Cine styles)
+        loadedStocks.addAll(OpenDrtCameraEngine.catalogStocks())
+
+        // 1) SpektraLab 25 stocks + 9 papers
+        try {
+            val jsonText = context.assets.open("resources/stock_catalog.json")
+                .bufferedReader().use { it.readText() }
+            val root = JSONObject(jsonText)
+
+            val prints = root.optJSONArray("prints")
+            if (prints != null) {
+                for (i in 0 until prints.length()) {
+                    val p = prints.getJSONObject(i)
+                    loadedSpkPapers.add(
+                        PaperMedium(
+                            id = p.getString("id"),
+                            name = p.getString("name"),
+                            engine = EngineType.SPEKTRALAB
+                        )
+                    )
+                }
+            }
+
+            val films = root.optJSONArray("films")
+            if (films != null) {
+                for (i in 0 until films.length()) {
+                    val f = films.getJSONObject(i)
+                    val id = f.getString("id")
+                    val name = f.getString("name")
+                    val type = f.optString("type", "negative")
+                    val use = f.optString("use", "still")
+                    val targetPrint = f.optString("targetPrint", "kodak_portra_endura")
+                    val isPositive = type.equals("positive", ignoreCase = true)
+                    val isMono = id.contains("ilford") || id.contains("acros") ||
+                        id.contains("trix") || id.contains("tmax") || id.contains("double_x") ||
+                        targetPrint.contains("ilford")
+                    val brand = inferBrand(name, id)
+                    val category = when {
+                        isMono -> FilmCategory.BW
+                        isPositive -> FilmCategory.SLIDE
+                        use.contains("cinema", true) || use.contains("motion", true) ||
+                            id.contains("vision") || id.contains("cinestill") || id.contains("2383") -> FilmCategory.CINE
+                        else -> FilmCategory.COLOR_NEG
+                    }
+                    loadedStocks.add(
+                        FilmStock(
+                            uid = "spk:$id",
+                            engine = EngineType.SPEKTRALAB,
+                            stockId = id,
+                            name = name,
+                            brand = brand,
+                            subtitle = "$brand · 暗房胶片",
+                            category = category,
+                            defaultPaperId = if (isPositive) "__scan__" else targetPrint,
+                            isPositive = isPositive,
+                            isMonochrome = isMono,
+                            isReflection = false,
+                            accentColorHex = brandColor(brand)
+                        )
+                    )
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to read SpektraLab catalog", t)
+        }
+
+        // 2) Fotufilm 47 stocks
+        try {
+            val fotuList = FotuFilm.readCatalog(context)
+            for (s in fotuList) {
+                _fotuStockObjects[s.id] = s
+                val category = when {
+                    s.reflection -> FilmCategory.INSTANT
+                    s.monochrome -> FilmCategory.BW
+                    s.reversal -> FilmCategory.SLIDE
+                    s.subtitle.contains("motion", true) || s.id.contains("vision") ||
+                        s.id.contains("cinestill") || s.id.contains("eterna") -> FilmCategory.CINE
+                    else -> FilmCategory.COLOR_NEG
+                }
+                loadedStocks.add(
+                    FilmStock(
+                        uid = "fotu:${s.id}",
+                        engine = EngineType.FOTUFILM,
+                        stockId = s.id,
+                        name = s.name,
+                        brand = s.brand,
+                        subtitle = s.subtitle,
+                        category = category,
+                        defaultPaperId = FotuFilm.defaultMedium(s.id),
+                        isPositive = s.reversal || s.reflection,
+                        isMonochrome = s.monochrome,
+                        isReflection = s.reflection,
+                        accentColorHex = brandColor(s.brand)
+                    )
+                )
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to read Fotufilm catalog", t)
+        }
+
+        _spkPapers.value = loadedSpkPapers
+        _stocks.value = loadedStocks
+    }
+
+    /**
+     * Render a small RGB Bitmap through either engine for 3D LUT baking.
+     * Grain & halation are disabled so the baked 3D LUT captures pure spectral color science.
+     */
+    suspend fun renderLutSourceBitmap(
+        sourceBitmap: Bitmap,
+        recipe: FilmRecipe,
+        stock: FilmStock
+    ): Bitmap? = withContext(Dispatchers.Default) {
+        ensureInitialized()
+        // Neutralize warmth/tint during 3D LUT baking because Kelvin WB runs live at 0ms in GLSL shader!
+        val neutralRecipe = recipe.copy(
+            warmth = 0f,
+            tint = 0f,
+            grainAmount = 0f,
+            halationAmount = 0f,
+            rebateEnabled = false,
+            whiteBorderEnabled = false,
+            dateStampStyle = DateStampStyle.OFF
+        )
+        when (stock.engine) {
+            EngineType.OPEN_CAMERA -> OpenDrtCameraEngine.renderLutChart(sourceBitmap, neutralRecipe, stock)
+            EngineType.SPEKTRALAB -> renderBitmapWithSpektra(
+                bitmap = sourceBitmap,
+                recipe = neutralRecipe,
+                stock = stock,
+                longEdge = maxOf(800, maxOf(sourceBitmap.width, sourceBitmap.height)),
+                autoExposure = false
+            )
+            EngineType.FOTUFILM -> renderBitmapWithFotu(
+                bitmap = sourceBitmap,
+                recipe = neutralRecipe,
+                stock = stock,
+                maxEdge = maxOf(sourceBitmap.width, sourceBitmap.height)
+            )
+        }
+    }
+
+    /**
+     * Full physical spectral or OpenDRT camera development of a captured RAW DNG or JPEG photo.
+     * Writes the finished print to [outputJpegFile].
+     */
+    suspend fun developPhotoFile(
+        sourceFile: File,
+        isRaw: Boolean,
+        outputJpegFile: File,
+        recipe: FilmRecipe,
+        stock: FilmStock,
+        frameNumber: Int,
+        exifSummary: Map<String, String> = emptyMap(),
+        digitalZoomCrop: Float = 1.0f,
+        captureUserEv: Float = 0f,
+        captureAutoBiasEv: Float = 0f,
+        wasFlashFired: Boolean = false,
+        skipGateCrop: Boolean = false,
+        onProgress: (String) -> Unit = {}
+    ): Boolean = withContext(Dispatchers.Default) {
+        ensureInitialized()
+        outputJpegFile.parentFile?.mkdirs()
+
+        return@withContext when (stock.engine) {
+            EngineType.OPEN_CAMERA -> developFileWithOpenDrt(
+                sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber,
+                digitalZoomCrop, wasFlashFired, skipGateCrop, onProgress
+            )
+            EngineType.SPEKTRALAB -> developFileWithSpektra(
+                sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber,
+                exifSummary, digitalZoomCrop, captureUserEv, captureAutoBiasEv, wasFlashFired, skipGateCrop, onProgress
+            )
+            EngineType.FOTUFILM -> developFileWithFotu(
+                sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber, digitalZoomCrop, wasFlashFired, skipGateCrop, onProgress
+            )
+        }
+    }
+
+    private suspend fun developFileWithOpenDrt(
+        sourceFile: File,
+        isRaw: Boolean,
+        outputJpegFile: File,
+        recipe: FilmRecipe,
+        stock: FilmStock,
+        frameNumber: Int,
+        digitalZoomCrop: Float,
+        wasFlashFired: Boolean,
+        skipGateCrop: Boolean,
+        onProgress: (String) -> Unit
+    ): Boolean {
+        return try {
+            onProgress("色彩渲染中...")
+            val rawBmp = if (isRaw) {
+                DoubleExposureEngine.decodeRawOriginalUpright(sourceFile, maxEdge = 3400)
+            } else {
+                DoubleExposureEngine.decodeBitmapUpright(sourceFile)
+            } ?: return false
+
+            var cropped: Bitmap? = null
+            var scaled: Bitmap? = null
+            var graded: Bitmap? = null
+            var decorated: Bitmap? = null
+            try {
+                cropped = if (skipGateCrop) rawBmp else FilmBorderRenderer.cropToGate(
+                    rawBmp,
+                    recipe.gate,
+                    digitalZoomCrop.coerceIn(1.0f, 3.8f)
+                )
+                if (cropped !== rawBmp) rawBmp.recycle()
+
+                val longEdge = maxOf(cropped.width, cropped.height)
+                scaled = if (longEdge > 3600) {
+                    val s = 3600f / longEdge.toFloat()
+                    Bitmap.createScaledBitmap(
+                        cropped,
+                        (cropped.width * s).roundToInt().coerceAtLeast(16),
+                        (cropped.height * s).roundToInt().coerceAtLeast(16),
+                        true
+                    ).also { if (it !== cropped) cropped!!.recycle(); cropped = null }
+                } else {
+                    cropped.also { cropped = null }
+                }
+
+                onProgress("调校通透肤色与光学柔雾...")
+                graded = OpenDrtCameraEngine.processFullPhoto(
+                    source = scaled,
+                    recipe = recipe,
+                    stock = stock,
+                    smartDrActive = recipe.smartExposureEnabled,
+                    wasFlashFired = wasFlashFired
+                )
+                scaled.recycle()
+                scaled = null
+
+                decorated = FilmBorderRenderer.applyGateBorderAndDate(
+                    source = graded,
+                    gate = FilmGate.FULL,
+                    rebateEnabled = recipe.activeRebateStyle != app.spektracam.model.FilmRebateStyle.OFF,
+                    rebateStyle = recipe.activeRebateStyle,
+                    whiteBorderEnabled = recipe.whiteBorderEnabled,
+                    dateStampStyle = recipe.dateStampStyle,
+                    stockLabel = stock.name,
+                    frameNumber = frameNumber,
+                    digitalZoomCrop = 1.0f
+                )
+                if (decorated !== graded) {
+                    graded.recycle()
+                    graded = null
+                }
+
+                FileOutputStream(outputJpegFile).use { fos ->
+                    decorated.compress(Bitmap.CompressFormat.JPEG, 96, fos)
+                }
+                AppLogger.i(TAG, "OpenDRT export done: look=${stock.stockId} size=${decorated.width}x${decorated.height}")
+                outputJpegFile.isFile && outputJpegFile.length() > 0L
+            } finally {
+                runCatching { if (!rawBmp.isRecycled) rawBmp.recycle() }
+                runCatching { cropped?.let { if (!it.isRecycled) it.recycle() } }
+                runCatching { scaled?.let { if (!it.isRecycled) it.recycle() } }
+                runCatching { graded?.let { if (!it.isRecycled) it.recycle() } }
+                runCatching { decorated?.let { if (!it.isRecycled) it.recycle() } }
+            }
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "OpenDRT develop failed for ${stock.stockId}", t)
+            false
+        }
+    }
+
+    private suspend fun renderBitmapWithSpektra(
+        bitmap: Bitmap,
+        recipe: FilmRecipe,
+        stock: FilmStock,
+        longEdge: Int,
+        autoExposure: Boolean
+    ): Bitmap? = spkRenderMutex.withLock {
+        val engine = spkEngine ?: return@withLock null
+        val w = bitmap.width
+        val h = bitmap.height
+        val bytes = w.toLong() * h.toLong() * 3L * 4L
+        val ptr = SpektraLabEngine.allocPixels(bytes)
+        if (ptr == 0L) return@withLock null
+        try {
+            val rowBuf = IntArray(w)
+            for (y in 0 until h) {
+                bitmap.getPixels(rowBuf, 0, w, 0, y, w, 1)
+                SpektraLabEngine.fillRow(ptr, y.toLong() * w.toLong(), rowBuf, w)
+            }
+            val session = engine.openSession(ptr, w, h, 3, bytes)
+            session.use { s ->
+                val params = buildSpektraParamsJson(
+                    recipe = recipe,
+                    stock = stock,
+                    isRaw = false,
+                    longEdge = longEdge,
+                    autoExposure = autoExposure,
+                    enableRebate = false,
+                    frameNumber = 1,
+                    cropRect = floatArrayOf(0f, 0f, 1f, 1f)
+                )
+                s.setParams(params)
+                val dims = s.renderBegin("preview", false)
+                try {
+                    val outW = dims[0]
+                    val outH = dims[1]
+                    val argb = IntArray(outW * outH)
+                    s.copyArgbRange(argb, 0, outH)
+                    return@withLock Bitmap.createBitmap(argb, outW, outH, Bitmap.Config.ARGB_8888)
+                } finally {
+                    s.renderEnd()
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "SpektraLab bitmap render failed for ${stock.uid}", t)
+            null
+        } finally {
+            SpektraLabEngine.freePixels(ptr)
+        }
+    }
+
+    private suspend fun developFileWithSpektra(
+        sourceFile: File,
+        isRaw: Boolean,
+        outputJpegFile: File,
+        recipe: FilmRecipe,
+        stock: FilmStock,
+        frameNumber: Int,
+        exifSummary: Map<String, String>,
+        digitalZoomCrop: Float,
+        captureUserEv: Float,
+        captureAutoBiasEv: Float,
+        wasFlashFired: Boolean,
+        skipGateCrop: Boolean,
+        onProgress: (String) -> Unit
+    ): Boolean = spkRenderMutex.withLock {
+        val engine = spkEngine ?: return@withLock false
+        var nativePixels = 0L
+        var jpegFlashAutoEvTrim = 0f
+        try {
+            onProgress("解码底片数据...")
+            runCatching { engine.trimPool() }
+            val availBytes = runCatching {
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                val mi = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mi)
+                mi.availMem
+            }.getOrDefault(0L)
+            // Exact v1.0.0 behavior: pass 0 (full native RAW) on normal devices, only guard very low RAM (<1.8GB)
+            val rawPixelCap = if (availBytes in 1L until 1_800_000_000L) 16_000_000 else 0
+            // Apply digitalZoomCrop on BOTH RAW and JPEG (supports frameline bright-line crop on any lens!)
+            val effectiveZoom = if (skipGateCrop) 1.0f else digitalZoomCrop.coerceIn(1.0f, 3.8f)
+            val effectiveGate = if (skipGateCrop) FilmGate.FULL else recipe.gate
+            // Use our 1:1 multi-style FilmRebateRenderer uniformly across all 3 engines (disable generic native rebate)
+            val activeRebateStyle = recipe.activeRebateStyle
+            val effectiveRebate = false
+
+            var srcW = 0
+            var srcH = 0
+            val session: SpektraLabEngine.Session = if (isRaw) {
+                val rawDims = SpektraLabEngine.rawDimensions(sourceFile.absolutePath)
+                if (rawDims != null && rawDims.size >= 2) {
+                    srcW = rawDims[0]
+                    srcH = rawDims[1]
+                }
+                val initCrop = computeGateCrop(srcW, srcH, effectiveGate, effectiveZoom)
+                val initParams = buildSpektraParamsJson(
+                    recipe = recipe,
+                    stock = stock,
+                    isRaw = true,
+                    longEdge = 2048,
+                    autoExposure = true,
+                    enableRebate = effectiveRebate,
+                    frameNumber = frameNumber,
+                    cropRect = initCrop,
+                    captureUserEv = captureUserEv
+                )
+                engine.openRawSession(sourceFile.absolutePath, initParams, rawPixelCap, 0)
+            } else {
+                val bmp = decodeUprightBitmap(sourceFile) ?: return@withLock false
+                try {
+                    srcW = bmp.width
+                    srcH = bmp.height
+                    val bytes = srcW.toLong() * srcH.toLong() * 3L * 4L
+                    nativePixels = SpektraLabEngine.allocPixels(bytes)
+                    if (nativePixels == 0L) return@withLock false
+                    val row = IntArray(srcW)
+                    var lumaSum = 0.0
+                    var veryBrightCount = 0L
+                    var sampledCount = 0L
+                    for (y in 0 until srcH) {
+                        bmp.getPixels(row, 0, srcW, 0, y, srcW, 1)
+                        if (wasFlashFired && (y and 3) == 0) {
+                            var x = 0
+                            while (x < srcW) {
+                                val p = row[x]
+                                val r = (p shr 16) and 0xFF
+                                val g = (p shr 8) and 0xFF
+                                val b = p and 0xFF
+                                val l = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+                                lumaSum += l
+                                if (maxOf(r, maxOf(g, b)) >= 232) veryBrightCount++
+                                sampledCount++
+                                x += 4
+                            }
+                        }
+                        conditionIspJpegRow(row, isFlash = wasFlashFired)
+                        SpektraLabEngine.fillRow(nativePixels, y.toLong() * srcW.toLong(), row, srcW)
+                    }
+                    if (wasFlashFired && sampledCount > 0L) {
+                        val meanLuma = (lumaSum / sampledCount.toDouble()).toFloat()
+                        val brightFrac = veryBrightCount.toFloat() / sampledCount.toFloat()
+                        if (meanLuma > 0.56f || brightFrac > 0.24f) {
+                            val excess = (meanLuma - 0.50f).coerceAtLeast(0f) * 2.5f +
+                                (brightFrac - 0.18f).coerceAtLeast(0f) * 1.35f
+                            jpegFlashAutoEvTrim = (-excess).coerceIn(-1.25f, -0.20f)
+                        }
+                        AppLogger.i(
+                            TAG,
+                            "Flash JPEG luma check: mean=${"%.2f".format(meanLuma)} brightFrac=${"%.2f".format(brightFrac)} trim=${"%.2f".format(jpegFlashAutoEvTrim)}EV"
+                        )
+                    }
+                    engine.openSession(nativePixels, srcW, srcH, 3, bytes)
+                } finally {
+                    bmp.recycle()
+                }
+            }
+
+            session.use { s ->
+                val dims = s.dimensions
+                if (dims != null && dims.size >= 2 && dims[0] > 0 && dims[1] > 0) {
+                    srcW = dims[0]
+                    srcH = dims[1]
+                }
+                val crop = computeGateCrop(srcW, srcH, effectiveGate, effectiveZoom)
+                val params = buildSpektraParamsJson(
+                    recipe = recipe,
+                    stock = stock,
+                    isRaw = isRaw,
+                    longEdge = 2048,
+                    autoExposure = isRaw,
+                    enableRebate = effectiveRebate,
+                    frameNumber = frameNumber,
+                    cropRect = crop,
+                    captureUserEv = captureUserEv,
+                    flashAutoEvTrim = jpegFlashAutoEvTrim
+                )
+                s.setParams(params)
+
+                // Official SpektraLab RFC-023 Scene-to-Paper Dynamic Range Solver:
+                // When Smart Exposure "A" is ON, let the native C++ solver measure the exact
+                // highlight/shadow boundaries of this film+paper and this scene.
+                // SKIP on direct-flash JPEGs: flash already illuminates the subject cleanly, and lifting
+                // shadows on a flash JPEG washes out dark tones into flat milky gray fog!
+                if (recipe.smartExposureEnabled && !stock.isPositive && !(wasFlashFired && !isRaw)) {
+                    applyOfficialSceneLatitudeFit(s, recipe, isRaw, captureAutoBiasEv)
+                }
+
+                onProgress("暗房显影中...")
+
+                SpektraLabEngine.setExportExif(
+                    exifSummary["make"] ?: android.os.Build.MANUFACTURER,
+                    exifSummary["model"] ?: "${android.os.Build.MODEL} · SpektraCam (${stock.name})",
+                    exifSummary["datetime"] ?: SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date()),
+                    exifSummary["shutter"] ?: "",
+                    exifSummary["aperture"] ?: "",
+                    exifSummary["iso"] ?: "",
+                    exifSummary["focal"] ?: ""
+                )
+
+                val result = s.exportJpeg(outputJpegFile.absolutePath, 95, 0, "full")
+                AppLogger.i(
+                    TAG,
+                    "SpektraLab export done: stock=${stock.stockId} isRaw=$isRaw flash=$wasFlashFired " +
+                        "zoom=${"%.2f".format(effectiveZoom)} smartAE=${recipe.smartExposureEnabled} " +
+                        "userEv=${"%.2f".format(captureUserEv)} autoBias=${"%.2f".format(captureAutoBiasEv)} " +
+                        "flashTrim=${"%.2f".format(jpegFlashAutoEvTrim)} out=${result?.joinToString()}"
+                )
+            }
+
+            engine.trimPool()
+            if (isRaw) SpektraLabEngine.clearRawCache()
+
+            // Blend filmStrength if < 0.99
+            if (recipe.filmStrength < 0.98f && outputJpegFile.isFile && !isRaw) {
+                onProgress("混合胶片强度...")
+                blendWithOriginal(sourceFile, outputJpegFile, recipe.filmStrength, effectiveGate, effectiveZoom)
+            }
+            // Apply calibrated Planckian Kelvin color temperature & tint consistently (even on slide/positive stocks!)
+            if (outputJpegFile.isFile && (kotlin.math.abs(recipe.warmth) > 0.015f || kotlin.math.abs(recipe.tint) > 0.015f)) {
+                onProgress("精准校色温 ${recipe.approxKelvin()}K...")
+                applyKelvinWhiteBalanceToFile(outputJpegFile, recipe.warmth, recipe.tint)
+            }
+            // Apply automatic aspect-ratio-adaptive gallery white border OR 1:1 authentic film rebate black border
+            if (recipe.whiteBorderEnabled && outputJpegFile.isFile) {
+                onProgress("生成画廊适配白框...")
+                FilmBorderRenderer.applyGalleryWhiteBorderToFile(outputJpegFile)
+            } else if (activeRebateStyle != app.spektracam.model.FilmRebateStyle.OFF && outputJpegFile.isFile) {
+                onProgress("印制 ${activeRebateStyle.shortLabel} 胶片黑边...")
+                FilmRebateRenderer.applyRebateToFile(outputJpegFile, activeRebateStyle, stock.name, frameNumber)
+            }
+            outputJpegFile.isFile && outputJpegFile.length() > 0
+        } catch (t: Throwable) {
+            AppLogger.e(TAG, "SpektraLab developPhotoFile failed (isRaw=$isRaw stock=${stock.stockId})", t)
+            false
+        } finally {
+            if (nativePixels != 0L) SpektraLabEngine.freePixels(nativePixels)
+        }
+    }
+
+    /**
+     * Calls official SpektraLab C++ RFC-023 `spk_scene_latitude` solver (exact wire format from
+     * SAINTTaiYi/SpektraLab-Android MainActivity.java lines 30638-30684).
+     * Automatically measures the medium's true shoulder/toe and the scene's highlight/shadow extremes,
+     * pulling blown sky/sunset highlights cleanly into the paper shoulder and lifting dark foreground
+     * buildings without any halo rings or fake HDR artifacts.
+     */
+    private fun applyOfficialSceneLatitudeFit(
+        session: SpektraLabEngine.Session,
+        recipe: FilmRecipe,
+        isRaw: Boolean,
+        captureAutoBiasEv: Float
+    ) {
+        val (baseHlPull, baseShPull) = when (recipe.dynamicRangeLevel) {
+            app.spektracam.model.DynamicRangeLevel.STANDARD -> 2.0 to 1.7
+            app.spektracam.model.DynamicRangeLevel.STRONG -> 2.5 to 2.2
+            app.spektracam.model.DynamicRangeLevel.EXTREME -> 3.0 to 2.6
+        }
+        // If live hardware highlight guard pulled EV down strongly (e.g. direct sunset / bright sky),
+        // give the solver slightly extra shadow lift room so dark buildings come out balanced like native HDR!
+        val extraShadow = if (captureAutoBiasEv <= -0.5f) ((-captureAutoBiasEv) * 0.45).coerceAtMost(0.9) else 0.0
+        val hlPull = baseHlPull
+        val shPull = (baseShPull + extraShadow).coerceAtMost(2.8)
+        try {
+            val req = String.format(
+                Locale.US,
+                "{\"highlight_pull_back\":%.3f,\"shadow_pull_back\":%.3f}",
+                hlPull,
+                shPull
+            )
+            val reply = session.sceneLatitude(req)
+            if (reply != null && reply.isNotBlank()) {
+                val root = JSONObject(reply)
+                val fit = root.optJSONObject("fit")
+                val delta = fit?.optJSONObject("params_delta")
+                if (fit != null && fit.optBoolean("valid", false) && delta != null) {
+                    val active = delta.optBoolean("scene_latitude_active", true)
+                    val hk = delta.optDouble("scene_latitude_highlight_knee", 0.85)
+                    val hr = delta.optDouble("scene_latitude_highlight_room", 0.0)
+                    val sk = delta.optDouble("scene_latitude_shadow_knee", -1.2)
+                    val sr = delta.optDouble("scene_latitude_shadow_room", 0.0)
+                    val patch = String.format(
+                        Locale.US,
+                        "{\"contrast_mask_active\":false,\"scene_latitude_active\":%s," +
+                            "\"scene_latitude_highlight_knee\":%.3f,\"scene_latitude_highlight_room\":%.3f," +
+                            "\"scene_latitude_shadow_knee\":%.3f,\"scene_latitude_shadow_room\":%.3f}",
+                        if (active) "true" else "false", hk, hr, sk, sr
+                    )
+                    session.setParams(patch)
+                    AppLogger.i(
+                        TAG,
+                        "RFC-023 sceneLatitude fit OK (isRaw=$isRaw): active=$active hl=$hk/$hr sh=$sk/$sr"
+                    )
+                    return
+                } else {
+                    AppLogger.i(TAG, "RFC-023 sceneLatitude refused: ${fit?.optJSONArray("issues")}")
+                }
+            }
+        } catch (t: Throwable) {
+            AppLogger.w(TAG, "RFC-023 sceneLatitude solver failed, using smooth fallback", t)
+        }
+
+        // Smooth zero-halo fallback if solver refused on an edge-case frame with strong highlight protection
+        if (captureAutoBiasEv <= -0.4f) {
+            runCatching {
+                val fallback = String.format(
+                    Locale.US,
+                    "{\"contrast_mask_active\":false,\"scene_latitude_active\":true," +
+                        "\"scene_latitude_norm\":\"power\",\"scene_latitude_highlight_knee\":0.70," +
+                        "\"scene_latitude_highlight_room\":%.2f,\"scene_latitude_shadow_knee\":-0.80," +
+                        "\"scene_latitude_shadow_room\":%.2f,\"scene_latitude_rolloff\":2.0," +
+                        "\"scene_latitude_max_lift\":3.2}",
+                    hlPull, shPull
+                )
+                session.setParams(fallback)
+            }
+        }
+    }
+
+    private suspend fun renderBitmapWithFotu(
+        bitmap: Bitmap,
+        recipe: FilmRecipe,
+        stock: FilmStock,
+        maxEdge: Int
+    ): Bitmap? = fotuRenderMutex.withLock {
+        val fotuDir = fotuResourcesDir ?: return@withLock null
+        val tmpIn = File(context.cacheDir, "fotu_lut_in.jpg")
+        val tmpOut = File(context.cacheDir, "fotu_lut_out.jpg")
+        val tableCache = File(context.cacheDir, "fotu_tables").apply { mkdirs() }
+        try {
+            FileOutputStream(tmpIn).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 98, it) }
+            val medium = resolveFotuMedium(stock, recipe.paperId)
+            val cfgDir = File(fotuDir, "cfg/${stock.stockId}/$medium")
+            if (!cfgDir.isDirectory) return@withLock null
+            val screenMedium = FotuFilm.SCREEN == medium
+            val paperBin = FotuFilm.mediumBin(medium)
+            val rc = FotuFilm.process(
+                fotuDir.absolutePath,
+                cfgDir.absolutePath + "/",
+                tmpIn.absolutePath,
+                tmpOut.absolutePath,
+                stock.stockId,
+                paperBin,
+                maxEdge,
+                screenMedium,
+                recipe.exposureEv,
+                0f, 0f, 0f, 0f, 96f,
+                recipe.warmth * 0.5f,
+                recipe.tint * 0.5f,
+                0f, 0f, 0f, 0f, 0f,
+                tableCache.absolutePath + "/",
+                cfgDir.absolutePath + "/",
+                0f,
+                ""
+            )
+            if (rc == 0 && tmpOut.isFile) {
+                BitmapFactory.decodeFile(tmpOut.absolutePath)
+            } else {
+                Log.w(TAG, "FotuFilm LUT render rc=$rc log=${FotuFilm.lastLog()}")
+                null
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "FotuFilm LUT render error", t)
+            null
+        } finally {
+            tmpIn.delete()
+            tmpOut.delete()
+        }
+    }
+
+    private suspend fun developFileWithFotu(
+        sourceFile: File,
+        isRaw: Boolean,
+        outputJpegFile: File,
+        recipe: FilmRecipe,
+        stock: FilmStock,
+        frameNumber: Int,
+        digitalZoomCrop: Float,
+        wasFlashFired: Boolean,
+        skipGateCrop: Boolean,
+        onProgress: (String) -> Unit
+    ): Boolean = fotuRenderMutex.withLock {
+        val fotuDir = fotuResourcesDir ?: return@withLock false
+        val tableCache = File(context.cacheDir, "fotu_tables").apply { mkdirs() }
+        val tmpOut = File(context.cacheDir, "fotu_dev_${System.nanoTime()}.jpg")
+        try {
+            val medium = resolveFotuMedium(stock, recipe.paperId)
+            val cfgDir = File(fotuDir, "cfg/${stock.stockId}/$medium")
+            if (!cfgDir.isDirectory) {
+                Log.e(TAG, "Missing Fotufilm cfg dir: ${cfgDir.absolutePath}")
+                return@withLock false
+            }
+            onProgress("银盐胶卷冲洗中...")
+            val screenMedium = FotuFilm.SCREEN == medium
+            val paperBin = FotuFilm.mediumBin(medium)
+            val (fotuHi, fotuSh) = when {
+                wasFlashFired -> -0.18f to 0f // Direct flash: protect highlights without washing out rich shadows
+                recipe.smartExposureEnabled -> when (recipe.dynamicRangeLevel) {
+                    app.spektracam.model.DynamicRangeLevel.STANDARD -> -0.18f to 0.20f
+                    app.spektracam.model.DynamicRangeLevel.STRONG -> -0.35f to 0.38f
+                    app.spektracam.model.DynamicRangeLevel.EXTREME -> -0.55f to 0.55f
+                }
+                else -> 0f to 0f
+            }
+            val rc = FotuFilm.process(
+                fotuDir.absolutePath,
+                cfgDir.absolutePath + "/",
+                sourceFile.absolutePath,
+                tmpOut.absolutePath,
+                stock.stockId,
+                paperBin,
+                2560, // Balanced crisp resolution on CPU Halide kernel
+                screenMedium,
+                recipe.exposureEv,
+                fotuHi, fotuSh, 0f, 0f, 95f,
+                0f,
+                0f,
+                recipe.halationAmount * 0.35f,
+                0f, 0f, 0f, 0f,
+                tableCache.absolutePath + "/",
+                cfgDir.absolutePath + "/",
+                0f,
+                ""
+            )
+            if (rc != 0 || !tmpOut.isFile) {
+                Log.e(TAG, "FotuFilm develop failed rc=$rc log=${FotuFilm.lastLog()}")
+                return@withLock false
+            }
+            onProgress("应用片门裁切与印记...")
+            val rawBmp = decodeUprightBitmap(tmpOut) ?: return@withLock false
+            try {
+                val mutableBmp = if (kotlin.math.abs(recipe.warmth) > 0.015f || kotlin.math.abs(recipe.tint) > 0.015f) {
+                    rawBmp.copy(Bitmap.Config.ARGB_8888, true).also {
+                        OpenDrtCameraEngine.applyKelvinWhiteBalanceToBitmap(it, recipe.warmth, recipe.tint)
+                    }
+                } else rawBmp
+                val processed = FilmBorderRenderer.applyGateBorderAndDate(
+                    source = mutableBmp,
+                    gate = if (skipGateCrop) FilmGate.FULL else recipe.gate,
+                    rebateEnabled = recipe.activeRebateStyle != app.spektracam.model.FilmRebateStyle.OFF,
+                    rebateStyle = recipe.activeRebateStyle,
+                    whiteBorderEnabled = recipe.whiteBorderEnabled,
+                    dateStampStyle = recipe.dateStampStyle,
+                    stockLabel = stock.name,
+                    frameNumber = frameNumber,
+                    digitalZoomCrop = if (skipGateCrop) 1.0f else digitalZoomCrop.coerceIn(1.0f, 3.8f)
+                )
+                try {
+                    FileOutputStream(outputJpegFile).use { out ->
+                        processed.compress(Bitmap.CompressFormat.JPEG, 95, out)
+                    }
+                } finally {
+                    if (processed !== mutableBmp) processed.recycle()
+                    if (mutableBmp !== rawBmp) mutableBmp.recycle()
+                }
+            } finally {
+                rawBmp.recycle()
+            }
+            outputJpegFile.isFile && outputJpegFile.length() > 0
+        } catch (t: Throwable) {
+            Log.e(TAG, "FotuFilm developPhotoFile error", t)
+            false
+        } finally {
+            tmpOut.delete()
+        }
+    }
+
+    private fun resolveFotuMedium(stock: FilmStock, requestedPaper: String): String {
+        val valid = papersFor(stock).map { it.id }
+        return if (requestedPaper in valid) requestedPaper else FotuFilm.defaultMedium(stock.stockId)
+    }
+
+    private fun buildSpektraParamsJson(
+        recipe: FilmRecipe,
+        stock: FilmStock,
+        isRaw: Boolean,
+        longEdge: Int,
+        autoExposure: Boolean,
+        enableRebate: Boolean,
+        frameNumber: Int,
+        cropRect: FloatArray,
+        captureUserEv: Float = 0f,
+        flashAutoEvTrim: Float = 0f
+    ): String {
+        val scanMedium = recipe.paperId == "__scan__" || stock.isPositive
+        val validPapers = _spkPapers.value.map { it.id }
+        val paper = when {
+            recipe.paperId in validPapers -> recipe.paperId
+            stock.defaultPaperId in validPapers -> stock.defaultPaperId
+            else -> "kodak_portra_endura"
+        }
+        val dateText = SimpleDateFormat("''yy MM dd", Locale.US).format(Date())
+        val canRebate = enableRebate && recipe.gate != FilmGate.FULL
+
+        // 100% Verbatim v1.0.0 proven film color science:
+        // - RAW ALWAYS uses auto_exposure_method = "protect_highlights" (never "balanced" which clips bright sky!)
+        // - If the user manually dragged EV on the viewfinder while shooting RAW, honor a proportional EV offset
+        //   inside SpektraLab so auto_exposure never undoes the user's deliberate underexposure on sunsets!
+        // - For flash JPEGs that are still slightly hot close-up, apply smooth protective flashAutoEvTrim.
+        val useAutoMeter = isRaw && autoExposure
+        val rawUserEvCarry = if (isRaw && kotlin.math.abs(captureUserEv) > 0.1f) {
+            (captureUserEv * 0.65f).coerceIn(-1.5f, 1.5f)
+        } else 0f
+        val finalEvComp = (recipe.exposureEv + rawUserEvCarry + flashAutoEvTrim).coerceIn(-2.5f, 2.5f)
+
+        val effectiveHalationActive = if (isRaw) recipe.halationAmount > 0.02f else recipe.halationAmount > 0.35f
+        val effectiveHalationAmount = when {
+            isRaw && recipe.smartExposureEnabled -> (recipe.halationAmount * 0.45f).toDouble()
+            isRaw -> (recipe.halationAmount * 0.8f).toDouble()
+            else -> ((recipe.halationAmount - 0.30f).coerceAtLeast(0f) * 0.50f).toDouble()
+        }
+
+        val obj = JSONObject().apply {
+            put("film_stock", stock.stockId)
+            put("print_stock", paper)
+            put("input_color_space", if (isRaw) "ProPhoto RGB" else "sRGB")
+            put("input_cctf_decoding", !isRaw)
+            put("output_color_space", "sRGB")
+            put("output_cctf_encoding", true)
+            put("scan_film", scanMedium)
+            put("auto_exposure", useAutoMeter)
+            put("auto_exposure_method", if (useAutoMeter) "protect_highlights" else "balanced")
+            put("exposure_compensation_ev", finalEvComp.toDouble())
+            put("print_exposure", 1.0)
+            put("preview_long_edge", longEdge.coerceIn(800, 4096))
+            put("grain_active", recipe.grainAmount > 0.02f)
+            put("grain_amount", (recipe.grainAmount * 0.7f).toDouble())
+            put("grain_sublayers_active", !stock.isMonochrome)
+            put("halation_active", effectiveHalationActive)
+            put("halation_amount", effectiveHalationAmount)
+            put("dir_couplers_active", true)
+            put("dir_couplers_amount", 1.0)
+            put("scanner_white_correction", !scanMedium)
+            put("scanner_black_correction", !scanMedium)
+            put("extended_dynamic_range", paper != "ilford_multigrade_iv_rc")
+            put("m_filter_shift", 0.0)
+            put("y_filter_shift", 0.0)
+            put("filter_shift_scale", 1.0)
+            put("geometry_crop_x", cropRect[0].toDouble())
+            put("geometry_crop_y", cropRect[1].toDouble())
+            put("geometry_crop_w", cropRect[2].toDouble())
+            put("geometry_crop_h", cropRect[3].toDouble())
+            put("overscan_active", canRebate)
+            put("overscan_format", recipe.gate.spkGateId)
+            put("overscan_edge_text", stock.name.uppercase(Locale.US))
+            put("overscan_frame_number", frameNumber.toDouble())
+            put("overscan_mode", "strip")
+            put("overscan_gate", "auto")
+            put("overscan_holes", "white")
+            put("overscan_carrier", "none")
+            put("date_imprint_active", recipe.dateStampStyle != DateStampStyle.OFF)
+            put("date_imprint_text", if (recipe.dateStampStyle != DateStampStyle.OFF) dateText else "")
+            put("date_imprint_style", recipe.dateStampStyle.spkStyle)
+            put("date_imprint_placement", "frame")
+            put("date_imprint_corner", "br")
+        }
+        return obj.toString()
+    }
+
+    /**
+     * Pre-emulsion conditioning for 8-bit smartphone ISP JPEGs ONLY (never touches 12-bit RAW):
+     * - Daylight / ambient (isFlash = false): pulls back ISP over-saturation (0.87x) and rolls off
+     *   0.72..1.0 -> 0.72..0.86 to match v1.0.0 RAW protect_highlights ceiling.
+     * - Direct flash (isFlash = true): uses crisp higher knee (0.85) & richer saturation (0.93x) so
+     *   flash prints keep snappy contrast and clean whites instead of dull flat gray ceilings.
+     */
+    private fun conditionIspJpegRow(row: IntArray, isFlash: Boolean = false) {
+        val inv255 = 1f / 255f
+        val knee = if (isFlash) 0.85f else 0.72f
+        val span = 1f - knee
+        val satScale = if (isFlash) 0.93f else 0.87f
+        for (i in row.indices) {
+            val p = row[i]
+            var r = ((p shr 16) and 0xFF) * inv255
+            var g = ((p shr 8) and 0xFF) * inv255
+            var b = (p and 0xFF) * inv255
+
+            val luma = 0.299f * r + 0.587f * g + 0.114f * b
+            r = (luma + (r - luma) * satScale).coerceIn(0f, 1f)
+            g = (luma + (g - luma) * satScale).coerceIn(0f, 1f)
+            b = (luma + (b - luma) * satScale).coerceIn(0f, 1f)
+
+            val peak = maxOf(r, maxOf(g, b))
+            if (peak > knee) {
+                val t = (peak - knee) / span
+                val newPeak = knee + span * (t / (1f + t))
+                val scale = newPeak / peak
+                r *= scale
+                g *= scale
+                b *= scale
+            }
+
+            val ri = (r * 255f + 0.5f).toInt().coerceIn(0, 255)
+            val gi = (g * 255f + 0.5f).toInt().coerceIn(0, 255)
+            val bi = (b * 255f + 0.5f).toInt().coerceIn(0, 255)
+            row[i] = (0xFF shl 24) or (ri shl 16) or (gi shl 8) or bi
+        }
+    }
+
+    private fun computeGateCrop(
+        srcW: Int,
+        srcH: Int,
+        gate: FilmGate,
+        digitalZoomCrop: Float = 1.0f
+    ): FloatArray {
+        val base = if (srcW <= 0 || srcH <= 0 || gate == FilmGate.FULL) {
+            floatArrayOf(0f, 0f, 1f, 1f)
+        } else {
+            val srcRatio = srcW.toFloat() / srcH.toFloat()
+            val targetRatio = if (gate.isPanoramic) {
+                gate.aspectW / gate.aspectH
+            } else if (srcW >= srcH) {
+                maxOf(gate.aspectW, gate.aspectH) / minOf(gate.aspectW, gate.aspectH)
+            } else {
+                minOf(gate.aspectW, gate.aspectH) / maxOf(gate.aspectW, gate.aspectH)
+            }
+            if (srcRatio > targetRatio) {
+                val w = (targetRatio / srcRatio).coerceIn(0.05f, 1f)
+                floatArrayOf((1f - w) * 0.5f, 0f, w, 1f)
+            } else {
+                val h = (srcRatio / targetRatio).coerceIn(0.05f, 1f)
+                floatArrayOf(0f, (1f - h) * 0.5f, 1f, h)
+            }
+        }
+        val z = digitalZoomCrop.coerceIn(1.0f, 3.8f)
+        if (z <= 1.01f) return base
+        val zw = (base[2] / z).coerceIn(0.10f, base[2])
+        val zh = (base[3] / z).coerceIn(0.10f, base[3])
+        val zx = base[0] + (base[2] - zw) * 0.5f
+        val zy = base[1] + (base[3] - zh) * 0.5f
+        return floatArrayOf(zx, zy, zw, zh)
+    }
+
+    private fun applyKelvinWhiteBalanceToFile(jpegFile: File, warmth: Float, tint: Float) {
+        val src = decodeUprightBitmap(jpegFile) ?: return
+        val mutable = src.copy(Bitmap.Config.ARGB_8888, true)
+        src.recycle()
+        try {
+            OpenDrtCameraEngine.applyKelvinWhiteBalanceToBitmap(mutable, warmth, tint)
+            FileOutputStream(jpegFile).use { fos ->
+                mutable.compress(Bitmap.CompressFormat.JPEG, 95, fos)
+            }
+        } finally {
+            mutable.recycle()
+        }
+    }
+
+    private fun decodeUprightBitmap(file: File): Bitmap? {
+        val bmp = BitmapFactory.decodeFile(file.absolutePath) ?: return null
+        val exif = try { ExifInterface(file.absolutePath) } catch (_: Throwable) { null }
+        val orientation = exif?.getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        ) ?: ExifInterface.ORIENTATION_NORMAL
+        val m = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            else -> return bmp
+        }
+        val rotated = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+        if (rotated !== bmp) bmp.recycle()
+        return rotated
+    }
+
+    private fun blendWithOriginal(
+        originalFile: File,
+        developedFile: File,
+        strength: Float,
+        gate: FilmGate = FilmGate.FULL,
+        digitalZoomCrop: Float = 1.0f
+    ) {
+        val dev = BitmapFactory.decodeFile(developedFile.absolutePath) ?: return
+        val origRaw = decodeUprightBitmap(originalFile) ?: run { dev.recycle(); return }
+        val origCropped = FilmBorderRenderer.cropToGate(origRaw, gate, digitalZoomCrop)
+        if (origCropped !== origRaw) origRaw.recycle()
+        val orig = Bitmap.createScaledBitmap(origCropped, dev.width, dev.height, true)
+        if (orig !== origCropped) origCropped.recycle()
+        try {
+            val w = dev.width
+            val h = dev.height
+            val dRow = IntArray(w)
+            val oRow = IntArray(w)
+            val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val s = strength.coerceIn(0f, 1f)
+            val inv = 1f - s
+            for (y in 0 until h) {
+                dev.getPixels(dRow, 0, w, 0, y, w, 1)
+                orig.getPixels(oRow, 0, w, 0, y, w, 1)
+                for (x in 0 until w) {
+                    val dp = dRow[x]
+                    val op = oRow[x]
+                    val r = (((dp shr 16) and 0xFF) * s + ((op shr 16) and 0xFF) * inv).roundToInt().coerceIn(0, 255)
+                    val g = (((dp shr 8) and 0xFF) * s + ((op shr 8) and 0xFF) * inv).roundToInt().coerceIn(0, 255)
+                    val b = ((dp and 0xFF) * s + (op and 0xFF) * inv).roundToInt().coerceIn(0, 255)
+                    dRow[x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                }
+                out.setPixels(dRow, 0, w, 0, y, w, 1)
+            }
+            FileOutputStream(developedFile).use { out.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+            out.recycle()
+        } finally {
+            dev.recycle()
+            orig.recycle()
+        }
+    }
+
+    private fun unpackAssetTree(assetPath: String, destDir: File, version: String) {
+        val stamp = File(destDir, ".unpacked-$version")
+        if (stamp.isFile && File(destDir, "stock_catalog.json").isFile) return
+        copyAssetRecursive(assetPath, destDir)
+        stamp.parentFile?.mkdirs()
+        stamp.writeText(BuildConfig.VERSION_NAME)
+    }
+
+    private fun copyAssetRecursive(assetPath: String, dest: File) {
+        val children = context.assets.list(assetPath)
+        if (children == null || children.isEmpty()) {
+            dest.parentFile?.mkdirs()
+            context.assets.open(assetPath).use { input ->
+                FileOutputStream(dest).use { output ->
+                    input.copyTo(output, bufferSize = 65536)
+                }
+            }
+            return
+        }
+        if (!dest.isDirectory) dest.mkdirs()
+        for (child in children) {
+            copyAssetRecursive("$assetPath/$child", File(dest, child))
+        }
+    }
+
+    private fun inferBrand(name: String, id: String): String = when {
+        name.contains("Kodak", true) || id.contains("kodak") -> "Kodak"
+        name.contains("Fuji", true) || id.contains("fuji") -> "Fujifilm"
+        name.contains("Ilford", true) || id.contains("ilford") -> "Ilford"
+        name.contains("CineStill", true) || id.contains("cinestill") -> "CineStill"
+        name.contains("Agfa", true) || id.contains("agfa") -> "Agfa"
+        name.contains("Lomo", true) || id.contains("lomo") -> "Lomography"
+        name.contains("Harman", true) || id.contains("phoenix") -> "Harman"
+        else -> "Classic"
+    }
+
+    private fun brandColor(brand: String): Long = when {
+        brand.contains("Kodak", true) -> 0xFFF2B705
+        brand.contains("Fuji", true) -> 0xFF2FA86E
+        brand.contains("Ilford", true) -> 0xFFB8C0CC
+        brand.contains("CineStill", true) -> 0xFFE04832
+        brand.contains("Lomo", true) -> 0xFFA86BF2
+        brand.contains("Agfa", true) -> 0xFFE87A2E
+        brand.contains("Harman", true) -> 0xFFE66130
+        else -> 0xFFD4A359
+    }
+}

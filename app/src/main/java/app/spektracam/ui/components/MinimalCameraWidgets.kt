@@ -1,0 +1,2452 @@
+// SpektraCam - Dual Spectral Engine Film Camera for Android
+// Based on SAINTTaiYi/SpektraLab-Android (GPL-3.0-or-later)
+// SPDX-License-Identifier: GPL-3.0-or-later
+package app.spektracam.ui.components
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CropFree
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Style
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.spektracam.BuildConfig
+import app.spektracam.model.CameraLensOption
+import app.spektracam.model.CameraUiStyle
+import app.spektracam.model.CapturePipelineMode
+import app.spektracam.model.DoubleExposureMode
+import app.spektracam.model.DoubleExposureState
+import app.spektracam.model.FilmRecipe
+import app.spektracam.model.FilmStock
+import app.spektracam.model.ShootingMode
+import app.spektracam.model.ShutterSoundProfile
+import app.spektracam.model.VideoFrameRate
+import app.spektracam.model.VideoResolution
+import app.spektracam.ui.theme.CamColors
+import app.spektracam.util.UpdateCheckState
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+/**
+ * Custom twin-overlapping-circles emblem for Double Exposure.
+ */
+@Composable
+fun DoubleExposureEmblem(
+    tint: Color,
+    modifier: Modifier = Modifier.size(18.dp)
+) {
+    Canvas(modifier = modifier) {
+        val r = size.minDimension * 0.30f
+        val cy = size.height * 0.5f
+        val sw = 1.45.dp.toPx()
+        drawCircle(color = tint, radius = r, center = Offset(size.width * 0.37f, cy), style = Stroke(width = sw))
+        drawCircle(color = tint.copy(alpha = 0.85f), radius = r, center = Offset(size.width * 0.63f, cy), style = Stroke(width = sw))
+    }
+}
+
+/**
+ * Apple Camera / Leica-style Fluid Sliding Mode Dial:
+ * - Centered order: [视频] · [照片 (center default)] · [实况]
+ * - Smooth spring-physics glide when tapping OR swiping left/right across the dial!
+ * - Neighboring modes gently recess in alpha & scale near the edges — clean & unobtrusive,
+ *   while unmistakably signaling Live Photo & Video switching with tactile haptic clicks.
+ */
+@Composable
+fun ShootingModePillBar(
+    currentMode: ShootingMode,
+    disabled: Boolean = false,
+    onSelectMode: (ShootingMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val orderedModes = remember { listOf(ShootingMode.VIDEO, ShootingMode.PHOTO, ShootingMode.LIVE_PHOTO) }
+    val activeIdx = orderedModes.indexOf(currentMode).coerceIn(0, orderedModes.lastIndex)
+
+    val slotWidthDp = 64.dp
+    val slotWidthPx = with(density) { slotWidthDp.toPx() }
+    // Shift strip so the active item glides smoothly into dead-center!
+    val targetOffsetPx = (1 - activeIdx) * slotWidthPx
+    var dragAccumulator by remember { mutableFloatStateOf(0f) }
+
+    val animOffsetPx by animateFloatAsState(
+        targetValue = targetOffsetPx,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 460f),
+        label = "modeDialSlide"
+    )
+    val dotColor by animateColorAsState(
+        targetValue = when (currentMode) {
+            ShootingMode.VIDEO -> Color(0xFFE53935)
+            ShootingMode.LIVE_PHOTO -> Color(0xFFE8B84B)
+            ShootingMode.PHOTO -> Color.White
+        },
+        animationSpec = tween(220),
+        label = "modeDotCol"
+    )
+
+    Column(
+        modifier = modifier
+            .width(slotWidthDp * 3.1f)
+            .pointerInput(currentMode, disabled) {
+                if (disabled) return@pointerInput
+                detectHorizontalDragGestures(
+                    onDragStart = { dragAccumulator = 0f },
+                    onHorizontalDrag = { _, dragAmount ->
+                        dragAccumulator += dragAmount
+                    },
+                    onDragEnd = {
+                        val threshold = slotWidthPx * 0.32f
+                        if (dragAccumulator > threshold && activeIdx > 0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectMode(orderedModes[activeIdx - 1])
+                        } else if (dragAccumulator < -threshold && activeIdx < orderedModes.lastIndex) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectMode(orderedModes[activeIdx + 1])
+                        }
+                        dragAccumulator = 0f
+                    }
+                )
+            },
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                modifier = Modifier.graphicsLayer {
+                    translationX = animOffsetPx
+                },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center
+            ) {
+                orderedModes.forEachIndexed { idx, mode ->
+                    val selected = idx == activeIdx
+                    val itemAlpha by animateFloatAsState(
+                        targetValue = if (selected) 1f else 0.44f,
+                        animationSpec = tween(200),
+                        label = "modeAlpha$idx"
+                    )
+                    val itemScale by animateFloatAsState(
+                        targetValue = if (selected) 1.05f else 0.88f,
+                        animationSpec = spring(dampingRatio = 0.8f, stiffness = 480f),
+                        label = "modeScale$idx"
+                    )
+                    val textColor by animateColorAsState(
+                        targetValue = when {
+                            selected && mode == ShootingMode.VIDEO -> Color(0xFFFF5252)
+                            selected && mode == ShootingMode.LIVE_PHOTO -> Color(0xFFE8B84B)
+                            selected -> Color.White
+                            else -> Color.White.copy(alpha = 0.88f)
+                        },
+                        label = "modeTxt$idx"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(slotWidthDp)
+                            .height(28.dp)
+                            .graphicsLayer {
+                                alpha = itemAlpha
+                                scaleX = itemScale
+                                scaleY = itemScale
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                enabled = !disabled
+                            ) {
+                                if (!selected) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelectMode(mode)
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = mode.label,
+                            color = textColor,
+                            fontSize = 12.sp,
+                            letterSpacing = 0.8.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+        }
+        // Subtle Leica-style center indicator dot beneath active mode
+        Box(
+            modifier = Modifier
+                .size(4.dp)
+                .clip(CircleShape)
+                .background(dotColor)
+        )
+    }
+}
+
+/**
+ * Dynamic Spring-Morphing Shutter Button:
+ * - Physical scale depression on press (0.91x spring)
+ * - Photo: pure white / retro metallic silver
+ * - Double Exposure 2/2: golden amber ring + pulse
+ * - Live Photo: golden glowing sweep arc animating 0..360° during 1.8s motion capture!
+ * - Video: red outer ring + inner core smoothly morphs between circle (idle) <-> rounded square (recording)!
+ */
+@Composable
+fun DynamicShutterButton(
+    shootingMode: ShootingMode,
+    isCapturing: Boolean,
+    isRecordingVideo: Boolean,
+    isCapturingLivePhoto: Boolean,
+    livePhotoProgress: Float,
+    isDoubleExposureStep2: Boolean,
+    isRetroStyle: Boolean = false,
+    size: Dp = 74.dp,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 550f),
+        label = "shutterScale"
+    )
+    val innerSize by animateDpAsState(
+        targetValue = when {
+            shootingMode == ShootingMode.VIDEO && isRecordingVideo -> size * 0.38f
+            else -> size * 0.82f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "innerSize"
+    )
+    val innerCorner by animateDpAsState(
+        targetValue = when {
+            shootingMode == ShootingMode.VIDEO && isRecordingVideo -> 8.dp
+            else -> size * 0.5f
+        },
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "innerCorner"
+    )
+    val ringColor by animateColorAsState(
+        targetValue = when {
+            shootingMode == ShootingMode.VIDEO -> Color(0xFFE53935)
+            shootingMode == ShootingMode.LIVE_PHOTO -> CamColors.KodakAmber
+            isDoubleExposureStep2 -> CamColors.KodakAmber
+            isRetroStyle -> CamColors.LeicaRed
+            else -> Color.White
+        },
+        label = "ringCol"
+    )
+
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                enabled = !isCapturing || isRecordingVideo
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        // Outer ring + Live Photo animated progress arc
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 2.6.dp.toPx()
+            val inset = stroke * 0.5f
+            drawCircle(
+                color = ringColor.copy(alpha = if (isCapturingLivePhoto) 0.35f else 1f),
+                radius = (this.size.minDimension - stroke) * 0.5f,
+                style = Stroke(width = stroke)
+            )
+            if (isCapturingLivePhoto && livePhotoProgress > 0.01f) {
+                drawArc(
+                    color = CamColors.KodakAmber,
+                    startAngle = -90f,
+                    sweepAngle = 360f * livePhotoProgress.coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = Size(this.size.width - stroke, this.size.height - stroke),
+                    style = Stroke(width = 3.2.dp.toPx(), cap = StrokeCap.Round)
+                )
+            }
+        }
+
+        // Morphing inner button core
+        val innerModifier = Modifier
+            .size(innerSize)
+            .clip(RoundedCornerShape(innerCorner))
+
+        when {
+            shootingMode == ShootingMode.VIDEO -> {
+                Box(modifier = innerModifier.background(Color(0xFFE53935)))
+            }
+            shootingMode == ShootingMode.LIVE_PHOTO -> {
+                Box(
+                    modifier = innerModifier.background(
+                        if (isCapturingLivePhoto) CamColors.KodakAmber else Color.White
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(size * 0.24f)
+                            .clip(CircleShape)
+                            .border(1.6.dp, if (isCapturingLivePhoto) Color.Black else CamColors.KodakAmber, CircleShape)
+                    )
+                }
+            }
+            isDoubleExposureStep2 -> {
+                Box(modifier = innerModifier.background(CamColors.KodakAmber))
+            }
+            isRetroStyle -> {
+                Box(
+                    modifier = innerModifier.background(
+                        Brush.radialGradient(listOf(Color(0xFFF0EFEA), Color(0xFFC2C0B8)))
+                    )
+                )
+            }
+            else -> {
+                Box(modifier = innerModifier.background(if (isCapturing) Color(0xFFD0D0D0) else Color.White))
+            }
+        }
+    }
+}
+
+/**
+ * Pulsing red REC 00:00 timer badge shown while recording film video.
+ */
+@Composable
+fun VideoRecBadge(
+    elapsedMs: Long,
+    modifier: Modifier = Modifier
+) {
+    val inf = rememberInfiniteTransition(label = "recPulse")
+    val dotAlpha by inf.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.22f,
+        animationSpec = infiniteRepeatable(tween(550), RepeatMode.Reverse),
+        label = "recDot"
+    )
+    val sec = (elapsedMs / 1000L).coerceAtLeast(0L)
+    val mm = sec / 60L
+    val ss = sec % 60L
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xCC121216))
+            .border(1.dp, Color(0xFFE53935).copy(alpha = 0.8f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 11.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFE53935).copy(alpha = dotAlpha))
+        )
+        Text(
+            text = "REC %02d:%02d".format(mm, ss),
+            color = Color.White,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
+
+/**
+ * Pulsing golden LIVE badge with real-time ticking countdown shown during 1s–6s Motion Photo capture.
+ */
+@Composable
+fun LiveCaptureBadge(
+    progress: Float = 0f,
+    durationSec: Int = 2,
+    modifier: Modifier = Modifier
+) {
+    val inf = rememberInfiniteTransition(label = "liveCapPulse")
+    val dotScale by inf.animateFloat(
+        initialValue = 0.85f,
+        targetValue = 1.15f,
+        animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
+        label = "liveDotScale"
+    )
+    val elapsedSec = (progress.coerceIn(0f, 1f) * durationSec.coerceIn(1, 6)).coerceIn(0f, durationSec.toFloat())
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(CamColors.KodakAmber)
+            .padding(horizontal = 11.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .graphicsLayer { scaleX = dotScale; scaleY = dotScale }
+                .clip(CircleShape)
+                .border(1.5.dp, Color.Black, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(modifier = Modifier.size(3.dp).clip(CircleShape).background(Color.Black))
+        }
+        Text(
+            text = "LIVE %.1f / %ds".format(elapsedSec, durationSec),
+            color = Color.Black,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
+
+/**
+ * Interactive top-bar LIVE duration trigger pill (e.g. "● LIVE · 3s").
+ * Tapping toggles the silky 1s–6s sliding duration scrubber bar!
+ */
+@Composable
+fun LiveDurationTopPill(
+    durationSec: Int,
+    expanded: Boolean,
+    disabled: Boolean = false,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val bg by animateColorAsState(
+        targetValue = if (expanded) Color(0xFFE8B84B) else Color(0xFF1A1812),
+        animationSpec = tween(180),
+        label = "livePillBg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (expanded) Color.Black else Color(0xFFE8B84B),
+        animationSpec = tween(180),
+        label = "livePillFg"
+    )
+    Row(
+        modifier = modifier
+            .height(30.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .border(
+                width = if (expanded) 1.dp else 0.75.dp,
+                color = Color(0xFFE8B84B).copy(alpha = if (expanded) 1f else 0.65f),
+                shape = RoundedCornerShape(999.dp)
+            )
+            .clickable(enabled = !disabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        // Concentric Live Photo ring emblem
+        Box(
+            modifier = Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .border(1.2.dp, fg, CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(modifier = Modifier.size(3.5.dp).clip(CircleShape).background(fg))
+        }
+        Text(
+            text = "LIVE · ${durationSec}s",
+            color = fg,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+        Icon(
+            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = "选择实况时长",
+            tint = fg.copy(alpha = 0.85f),
+            modifier = Modifier.size(14.dp)
+        )
+    }
+}
+
+/**
+ * Tactile 1s–6s Interactive Live Photo Duration Scrubber Dial:
+ * - Supports BOTH instant tap on any second (1s..6s) AND fluid continuous horizontal finger scrubbing!
+ * - Spring-driven golden indicator capsule glides smoothly across precision ruler ticks with mechanical haptics!
+ */
+@Composable
+fun LiveDurationDialBar(
+    selectedSec: Int,
+    disabled: Boolean = false,
+    onSelectSec: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val stops = remember { listOf(1, 2, 3, 4, 5, 6) }
+    val currentSec = selectedSec.coerceIn(1, 6)
+    val latestSecRef by rememberUpdatedState(currentSec)
+    val onSelectRef by rememberUpdatedState(onSelectSec)
+
+    val animIdx by animateFloatAsState(
+        targetValue = (currentSec - 1).toFloat(),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+        label = "liveSecThumb"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFF141417))
+                .border(0.7.dp, Color(0xFFE8B84B).copy(alpha = 0.28f), RoundedCornerShape(999.dp))
+                .pointerInput(disabled) {
+                    if (disabled) return@pointerInput
+                    detectTapGestures { offset ->
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val idx = ((offset.x / w) * stops.size).toInt().coerceIn(0, stops.lastIndex)
+                        val picked = stops[idx]
+                        if (picked != latestSecRef) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectRef(picked)
+                        }
+                    }
+                }
+                .pointerInput(disabled) {
+                    if (disabled) return@pointerInput
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        val w = size.width.toFloat().coerceAtLeast(1f)
+                        val idx = ((change.position.x / w) * stops.size).toInt().coerceIn(0, stops.lastIndex)
+                        val picked = stops[idx]
+                        if (picked != latestSecRef) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectRef(picked)
+                        }
+                    }
+                }
+        ) {
+            val totalW = maxWidth
+            val slotW = totalW / stops.size.toFloat()
+            val inset = 3.dp
+
+            // Subtle precision shutter-dial ruler ticks etched along the lower rail
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val tickCount = stops.size * 4
+                val step = size.width / tickCount.toFloat()
+                for (i in 1 until tickCount) {
+                    val isMajor = i % 4 == 0
+                    val x = i * step
+                    val h = if (isMajor) 5.dp.toPx() else 2.5.dp.toPx()
+                    drawLine(
+                        color = Color.White.copy(alpha = if (isMajor) 0.14f else 0.06f),
+                        start = Offset(x, size.height - 2.dp.toPx() - h),
+                        end = Offset(x, size.height - 2.dp.toPx()),
+                        strokeWidth = 0.9.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            // Spring-gliding golden active thumb pill
+            Box(
+                modifier = Modifier
+                    .padding(vertical = inset)
+                    .width(slotW - inset * 2)
+                    .height(44.dp - inset * 2)
+                    .graphicsLayer {
+                        val slotPx = slotW.toPx()
+                        val insetPx = inset.toPx()
+                        translationX = animIdx * slotPx + insetPx
+                    }
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(Color(0xFFF3C653), Color(0xFFE0A834))
+                        )
+                    )
+            )
+
+            // 6 crisp second stops (1s .. 6s)
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                stops.forEach { sec ->
+                    val isSel = sec == currentSec
+                    val txtColor by animateColorAsState(
+                        targetValue = if (isSel) Color.Black else Color.White.copy(alpha = 0.72f),
+                        animationSpec = tween(150),
+                        label = "liveStopCol$sec"
+                    )
+                    val txtScale by animateFloatAsState(
+                        targetValue = if (isSel) 1.08f else 0.95f,
+                        animationSpec = spring(dampingRatio = 0.76f, stiffness = 480f),
+                        label = "liveStopScale$sec"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${sec}s",
+                            color = txtColor,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (isSel) FontWeight.ExtraBold else FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = txtScale
+                                scaleY = txtScale
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Interactive 0ms-latency Planckian Kelvin Color Temperature & Tint Dial (2500K..8500K)!
+ * Features glowing Blue-White-Gold spectrum bar, quick Kelvin presets, tint toggle, and haptic detent at 5500K.
+ */
+@Composable
+fun KelvinColorTempBar(
+    warmth: Float,
+    tint: Float,
+    onSetWarmth: (Float) -> Unit,
+    onSetTint: (Float) -> Unit,
+    onReset: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    var editingTint by remember { mutableStateOf(false) }
+    var lastDetentZero by remember { mutableStateOf(abs(warmth) < 0.04f) }
+    val kelvin = (5500f + warmth.coerceIn(-1f, 1f) * 3000f).roundToInt()
+    val kelvinDesc = when {
+        kelvin <= 3600 -> "极冷"
+        kelvin <= 4700 -> "冷白"
+        kelvin <= 5900 -> "标准"
+        kelvin <= 7100 -> "暖阳"
+        else -> "落日"
+    }
+    val kelvinBadgeColor by animateColorAsState(
+        targetValue = when {
+            warmth < -0.25f -> Color(0xFF7DD3FC)
+            warmth > 0.25f -> Color(0xFFFBBF24)
+            else -> Color.White
+        },
+        label = "kelvinColor"
+    )
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Quick Kelvin preset pills + Tint toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val presets = listOf(
+                Triple("冷白 4200K", -0.43f, Color(0xFF7DD3FC)),
+                Triple("标准 5500K", 0.0f, Color.White),
+                Triple("暖阳 6500K", 0.33f, Color(0xFFFDE68A)),
+                Triple("落日 7800K", 0.77f, Color(0xFFFB923C))
+            )
+            presets.forEach { (label, wVal, accent) ->
+                val sel = !editingTint && abs(warmth - wVal) < 0.08f
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (sel) accent.copy(alpha = 0.24f) else Color(0xFF1A1A20))
+                        .border(0.8.dp, if (sel) accent else Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+                        .clickable {
+                            editingTint = false
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSetWarmth(wVal)
+                        }
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(label, color = if (sel) accent else Color.White.copy(alpha = 0.78f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(if (editingTint) Color(0xFFEC4899) else Color(0xFF1A1A20))
+                    .border(0.8.dp, if (editingTint) Color(0xFFEC4899) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        editingTint = !editingTint
+                    }
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = if (editingTint) "色调 绿/品" else "色调",
+                    color = if (editingTint) Color.White else Color.White.copy(alpha = 0.8f),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
+        Spacer(Modifier.height(3.dp))
+
+        // Spectrum Gradient Slider Row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(32.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E1E24))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onReset()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "重置色温", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            if (editingTint) {
+                                listOf(Color(0xFF10B981), Color(0xFF282830), Color(0xFFEC4899))
+                            } else {
+                                listOf(Color(0xFF2563EB), Color(0xFF60A5FA), Color(0xFF34363E), Color(0xFFF59E0B), Color(0xFFEA580C))
+                            }
+                        )
+                    )
+                    .padding(horizontal = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Slider(
+                    value = if (editingTint) tint else warmth,
+                    onValueChange = { v ->
+                        val nearZero = abs(v) < 0.04f
+                        val snapped = if (nearZero) 0f else v
+                        if (nearZero && !lastDetentZero) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                        lastDetentZero = nearZero
+                        if (editingTint) onSetTint(snapped) else onSetWarmth(snapped)
+                    },
+                    valueRange = -1f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.Transparent,
+                        inactiveTrackColor = Color.Transparent
+                    )
+                )
+            }
+
+            Text(
+                text = if (editingTint) "T %+.0f".format(tint * 100f) else "${kelvin}K $kelvinDesc",
+                color = if (editingTint) Color(0xFFF472B6) else kelvinBadgeColor,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+    }
+}
+
+/**
+ * Compact translucent HUD pill at top-left of viewfinder for Double Exposure workflow:
+ * - Off: discrete circular twin-circle toggle icon
+ * - Step 1/2: "重曝 1/2" + "相册选①" (System Album Picker!) + "双图合成" (2-Photo Studio!) + exit
+ * - Step 2/2: "重曝 2/2" + horizontal flip + retake 1st + exit
+ */
+@Composable
+fun DoubleExposureHudPill(
+    state: DoubleExposureState,
+    onToggleMode: () -> Unit,
+    onFlipFirst: () -> Unit,
+    onRetakeFirst: () -> Unit,
+    onPickSystemFirst: () -> Unit,
+    onOpenTwoPhotoStudio: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    if (!state.enabled) {
+        Box(
+            modifier = modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF1A1B21))
+                .border(0.8.dp, Color.White.copy(alpha = 0.16f), CircleShape)
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onToggleMode()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            DoubleExposureEmblem(tint = Color.White.copy(alpha = 0.92f), modifier = Modifier.size(18.dp))
+        }
+    } else {
+        Row(
+            modifier = modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xCC121216))
+                .border(
+                    width = 1.dp,
+                    color = if (state.hasFirstFrame) CamColors.KodakAmber else Color.White.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(999.dp)
+                )
+                .padding(horizontal = 8.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            DoubleExposureEmblem(
+                tint = if (state.hasFirstFrame) CamColors.KodakAmber else Color.White,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = if (state.hasFirstFrame) "重曝 2/2" else "重曝 1/2",
+                color = if (state.hasFirstFrame) CamColors.KodakAmber else Color.White,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+
+            if (!state.hasFirstFrame) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onPickSystemFirst()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = "相册选①", tint = Color.White, modifier = Modifier.size(11.dp))
+                    Text("相册①", color = Color.White, fontSize = 9.5.sp)
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(CamColors.KodakAmber.copy(alpha = 0.24f))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenTwoPhotoStudio()
+                        }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = "双图合成", tint = CamColors.KodakAmber, modifier = Modifier.size(11.dp))
+                    Text("双图", color = CamColors.KodakAmber, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (state.flipFirstHorizontal) CamColors.KodakAmber else Color.White.copy(alpha = 0.14f))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onFlipFirst()
+                        }
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Flip,
+                        contentDescription = "镜像翻转底片①",
+                        tint = if (state.flipFirstHorizontal) Color.Black else Color.White,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.14f))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onRetakeFirst()
+                        }
+                        .padding(4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "重拍第1张", tint = Color.White, modifier = Modifier.size(13.dp))
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.12f))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleMode()
+                    }
+                    .padding(3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Close, contentDescription = "退出重曝", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(12.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Compact live 60fps Double Exposure Optical Mixer shown in the control slot during Step 2/2.
+ */
+@Composable
+fun DoubleExposureMixBar(
+    state: DoubleExposureState,
+    onSelectMode: (DoubleExposureMode) -> Unit,
+    onSetBalance: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xE6141418))
+                .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 4.dp, vertical = 3.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            DoubleExposureMode.entries.forEach { m ->
+                val selected = state.mode == m
+                val bg by animateColorAsState(if (selected) CamColors.KodakAmber else Color.Transparent, label = "deBg")
+                val fg by animateColorAsState(if (selected) Color.Black else Color.White.copy(alpha = 0.82f), label = "deFg")
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(bg)
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelectMode(m)
+                        }
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = m.shortLabel,
+                        color = fg,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(26.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "① ${((1f - state.balance) * 100).roundToInt()}%",
+                color = CamColors.KodakAmber,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            Slider(
+                value = state.balance,
+                onValueChange = onSetBalance,
+                valueRange = 0.15f..0.85f,
+                modifier = Modifier.weight(1f),
+                colors = SliderDefaults.colors(
+                    thumbColor = CamColors.KodakAmber,
+                    activeTrackColor = CamColors.KodakAmber.copy(alpha = 0.55f),
+                    inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                )
+            )
+            Text(
+                text = "② ${(state.balance * 100).roundToInt()}%",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.clickable { onSetBalance(0.50f) }
+            )
+        }
+    }
+}
+
+/**
+ * Dynamic Collapsible Millimeter Focal Length Bar with integrated Rangefinder Bright-Line Frameline dial.
+ */
+@Composable
+fun MillimeterFocalBar(
+    lenses: List<CameraLensOption>,
+    activeLensId: String,
+    onSelectLens: (CameraLensOption) -> Unit,
+    framelineEnabled: Boolean = false,
+    framelineFocalMm: Int = 40,
+    baseWideMm: Int = 24,
+    onToggleFrameline: (() -> Unit)? = null,
+    onSetFramelineFocalMm: ((Int) -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+
+    if (framelineEnabled && onSetFramelineFocalMm != null) {
+        val quickStops = remember(baseWideMm) {
+            listOf(baseWideMm, 28, 35, 40, 50, 75).distinct().filter { it >= baseWideMm }
+        }
+        var lastTickMm by remember { mutableIntStateOf(framelineFocalMm) }
+        Column(
+            modifier = modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xE6141416))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onToggleFrameline != null) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color.White)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleFrameline()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(Icons.Default.CropFree, contentDescription = "关闭亮线框", tint = Color.Black, modifier = Modifier.size(12.dp))
+                        Text("线框", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                quickStops.forEach { mm ->
+                    val selected = abs(framelineFocalMm - mm) <= 1
+                    val bg by animateColorAsState(if (selected) Color.White else Color.Transparent, label = "flBg")
+                    val fg by animateColorAsState(if (selected) Color.Black else Color.White.copy(alpha = 0.80f), label = "flFg")
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(bg)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSetFramelineFocalMm(mm)
+                            }
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${mm}mm",
+                            color = fg,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp)
+                    .height(26.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "${framelineFocalMm}mm",
+                    color = Color.White,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                Slider(
+                    value = framelineFocalMm.toFloat().coerceIn(baseWideMm.toFloat(), 85f),
+                    onValueChange = { v ->
+                        val nextMm = v.roundToInt().coerceIn(baseWideMm, 85)
+                        if (nextMm != lastTickMm) {
+                            if (nextMm in quickStops) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            lastTickMm = nextMm
+                            onSetFramelineFocalMm(nextMm)
+                        }
+                    },
+                    valueRange = baseWideMm.toFloat()..85f,
+                    modifier = Modifier.weight(1f),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White.copy(alpha = 0.65f),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.18f)
+                    )
+                )
+                val cropMag = (framelineFocalMm.toFloat() / baseWideMm.toFloat().coerceAtLeast(18f))
+                Text(
+                    text = "${"%.1f".format(cropMag)}×",
+                    color = CamColors.SilverMuted,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+        return
+    }
+
+    if (lenses.isEmpty()) return
+    val baseLenses = remember(lenses) { lenses.take(3) }
+    val extraLenses = remember(lenses) { if (lenses.size > 3) lenses.drop(3) else emptyList() }
+    var expanded by remember(activeLensId) {
+        mutableStateOf(extraLenses.any { it.id == activeLensId })
+    }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xE6141416))
+            .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 5.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onToggleFrameline != null) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onToggleFrameline()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Icon(Icons.Default.CropFree, contentDescription = "旁轴亮线框", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(13.dp))
+                Text("框", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+
+        baseLenses.forEach { lens ->
+            FocalPill(lens = lens, selected = lens.id == activeLensId, onClick = { onSelectLens(lens) })
+        }
+
+        if (extraLenses.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandHorizontally() + fadeIn(),
+                exit = shrinkHorizontally() + fadeOut()
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    extraLenses.forEach { lens ->
+                        FocalPill(lens = lens, selected = lens.id == activeLensId, onClick = { onSelectLens(lens) })
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = if (expanded) 0.16f else 0.10f))
+                    .clickable { expanded = !expanded },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (expanded) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = if (expanded) "收起长焦" else "展开更多焦段",
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocalPill(
+    lens: CameraLensOption,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val bg by animateColorAsState(if (selected) Color.White else Color.Transparent, label = "mmBg")
+    val fg by animateColorAsState(if (selected) Color.Black else Color.White.copy(alpha = 0.78f), label = "mmFg")
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "${lens.focalEqMm}mm",
+            color = fg,
+            fontSize = 11.5.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun MinimalSingleSliderBar(
+    valueLabel: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    showAutoButton: Boolean = false,
+    autoEnabled: Boolean = false,
+    onToggleAuto: (() -> Unit)? = null,
+    onReset: () -> Unit,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = valueLabel,
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            fontFamily = FontFamily.Monospace
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E1E22))
+                    .clickable(onClick = onReset),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "重置", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+            }
+
+            if (showAutoButton && onToggleAuto != null) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(if (autoEnabled) Color.White else Color(0xFF1E1E22))
+                        .border(1.dp, if (autoEnabled) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
+                        .clickable(onClick = onToggleAuto),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("A", color = if (autoEnabled) Color.Black else Color.White.copy(alpha = 0.78f), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF1E1E22))
+                    .padding(horizontal = 10.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Slider(
+                    value = value.coerceIn(range.start, range.endInclusive),
+                    onValueChange = onValueChange,
+                    valueRange = range,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White.copy(alpha = 0.45f),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.14f)
+                    )
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BottomRightCameraFilmButton(
+    activeStock: FilmStock?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = activeStock?.let { Color(it.accentColorHex) } ?: CamColors.KodakAmber
+    val livery = activeStock?.let { FilmLiveryRegistry.liveryFor(it) }
+
+    Column(
+        modifier = modifier.clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier.size(width = 62.dp, height = 50.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (livery != null) {
+                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
+                    MiniClassicCameraIcon(accentDot = CamColors.LeicaRed)
+                    Spacer(Modifier.width(2.dp))
+                    RealisticCanisterGraphic(
+                        livery = livery,
+                        selected = false,
+                        engine = activeStock.engine,
+                        width = 24.dp,
+                        height = 34.dp
+                    )
+                }
+            } else {
+                MiniClassicCameraIcon(accentDot = CamColors.LeicaRed)
+            }
+        }
+        if (activeStock != null) {
+            Text(
+                text = activeStock.name
+                    .replace("Fujifilm ", "")
+                    .replace("Kodak ", "")
+                    .replace("Ilford ", ""),
+                color = accent.copy(alpha = 0.92f),
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(68.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun MiniClassicCameraIcon(accentDot: Color) {
+    Canvas(modifier = Modifier.size(width = 36.dp, height = 34.dp)) {
+        val w = size.width
+        val h = size.height
+        drawCircle(color = accentDot, radius = 3.2.dp.toPx(), center = Offset(w * 0.72f, h * 0.14f))
+        drawRoundRect(
+            brush = Brush.verticalGradient(listOf(Color(0xFFEAEAE6), Color(0xFFB5B7BC))),
+            topLeft = Offset(w * 0.04f, h * 0.24f),
+            size = Size(w * 0.92f, h * 0.24f),
+            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+        )
+        drawRoundRect(
+            color = Color(0xFF1D1E22),
+            topLeft = Offset(w * 0.04f, h * 0.42f),
+            size = Size(w * 0.92f, h * 0.54f),
+            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+        )
+        drawRoundRect(
+            color = Color(0xFF2B2D33),
+            topLeft = Offset(w * 0.16f, h * 0.29f),
+            size = Size(w * 0.18f, h * 0.10f),
+            cornerRadius = CornerRadius(1.5.dp.toPx())
+        )
+        val lensCenter = Offset(w * 0.54f, h * 0.67f)
+        drawCircle(color = Color(0xFFD6D8DC), radius = w * 0.26f, center = lensCenter)
+        drawCircle(color = Color(0xFF141518), radius = w * 0.21f, center = lensCenter)
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(0xFF3E5C76), Color(0xFF0E131A)),
+                center = Offset(lensCenter.x - 2f, lensCenter.y - 2f),
+                radius = w * 0.16f
+            ),
+            radius = w * 0.15f,
+            center = lensCenter
+        )
+        drawCircle(color = Color.White.copy(alpha = 0.55f), radius = w * 0.04f, center = Offset(lensCenter.x - w * 0.06f, lensCenter.y - w * 0.06f))
+        drawCircle(color = Color.White.copy(alpha = 0.22f), radius = w * 0.26f, center = lensCenter, style = Stroke(width = 0.8.dp.toPx()))
+    }
+}
+
+/**
+ * Understated Leica-inspired 1-tap style toggle pill surfaced cleanly on the top bar.
+ */
+@Composable
+fun UiStyleSwitchPill(
+    currentStyle: CameraUiStyle,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val nextLabel = if (currentStyle == CameraUiStyle.RANGEFINDER) "复古" else "极简"
+    Row(
+        modifier = modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xFF161618))
+            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onToggle()
+            }
+            .padding(horizontal = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        // Minimal monochrome rangefinder body icon
+        Canvas(modifier = Modifier.size(width = 14.dp, height = 10.dp)) {
+            val stroke = 1.15.dp.toPx()
+            drawRoundRect(
+                color = Color(0xFFDCDAD2),
+                topLeft = Offset(0f, size.height * 0.14f),
+                size = Size(size.width, size.height * 0.86f),
+                cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                style = Stroke(width = stroke)
+            )
+            drawCircle(
+                color = Color(0xFFDCDAD2),
+                radius = size.height * 0.23f,
+                center = Offset(size.width * 0.56f, size.height * 0.57f),
+                style = Stroke(width = stroke)
+            )
+            drawCircle(
+                color = Color(0xFFD4A955),
+                radius = 1.2.dp.toPx(),
+                center = Offset(size.width * 0.22f, size.height * 0.42f)
+            )
+        }
+        Text(
+            text = nextLabel,
+            color = Color(0xFFEBEAE4),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+/**
+ * Clean monochrome Video Resolution & Frame Rate pill shown on the top bar in Video Mode.
+ */
+@Composable
+fun VideoSpecQuickPill(
+    resolution: VideoResolution,
+    frameRate: VideoFrameRate,
+    disabled: Boolean,
+    onCycleResolution: () -> Unit,
+    onCycleFrameRate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    Row(
+        modifier = modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xFF161618))
+            .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color.White.copy(alpha = 0.10f))
+                .clickable(enabled = !disabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCycleResolution()
+                }
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = resolution.label,
+                color = Color.White,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(enabled = !disabled) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCycleFrameRate()
+                }
+                .padding(horizontal = 7.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = "${frameRate.shortLabel}fps",
+                color = Color(0xFFD4A955),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+    }
+}
+
+private data class QqGroupInfo(val label: String, val number: String)
+
+private val TRED_QQ_GROUPS = listOf(
+    QqGroupInfo("交流群 ①", "1138185619"),
+    QqGroupInfo("交流群 ②", "1127530631"),
+    QqGroupInfo("交流群 ③", "1130870372")
+)
+
+/**
+ * Editorial Monochrome Camera Settings Sheet (v2.3.0 — Leica Fotos × Apple Settings aesthetic).
+ * Zero neon/AI visual noise, razor-thin 0.5dp hairlines, smooth collapsible pickers,
+ * Live Histogram toggle, 3 QQ Community Groups, and real-time Check for Updates.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun QuickSettingsSheet(
+    uiStyle: CameraUiStyle,
+    recipe: FilmRecipe,
+    framelineEnabled: Boolean,
+    doubleExposureEnabled: Boolean,
+    histogramEnabled: Boolean,
+    shutterSoundProfile: ShutterSoundProfile,
+    videoResolution: VideoResolution,
+    videoFrameRate: VideoFrameRate,
+    landscapeEnabled: Boolean,
+    showGrid: Boolean,
+    updateCheckState: UpdateCheckState,
+    onCheckForUpdates: () -> Unit,
+    onToggleUiStyle: () -> Unit,
+    onToggleCaptureMode: () -> Unit,
+    onToggleSmartExposure: () -> Unit,
+    onToggleWhiteBorder: () -> Unit,
+    onToggleFrameline: () -> Unit,
+    onToggleDoubleExposure: () -> Unit,
+    onToggleHistogram: () -> Unit,
+    onOpenDoubleExposureStudio: () -> Unit,
+    onSelectShutterSound: (ShutterSoundProfile) -> Unit,
+    onSelectVideoResolution: (VideoResolution) -> Unit,
+    onSelectVideoFrameRate: (VideoFrameRate) -> Unit,
+    onToggleLandscape: () -> Unit,
+    onToggleGrid: () -> Unit,
+    onToggleRebate: () -> Unit,
+    onSelectRebateStyle: (app.spektracam.model.FilmRebateStyle) -> Unit = {},
+    onCycleDateStamp: () -> Unit,
+    onOpenRecipe: () -> Unit,
+    onOpenGuide: () -> Unit,
+    onOpenLogs: () -> Unit,
+    onOpenLicenses: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+
+    var expandRebate by remember { mutableStateOf(false) }
+    var expandShutter by remember { mutableStateOf(false) }
+    var expandVideo by remember { mutableStateOf(false) }
+    var expandGroups by remember { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF0C0C0E),
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .width(36.dp)
+                    .height(3.5.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF333338))
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp)
+                .padding(bottom = 36.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
+        ) {
+            // Clean editorial header
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text("设置", color = Color(0xFFF5F5F7), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "TRED ${BuildConfig.VERSION_NAME}",
+                    color = Color(0xFF707076),
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+
+            // 1. 拍摄与构图
+            SettingsSection(title = "拍摄与构图") {
+                SettingsSwitchRow(
+                    title = "RAW 无损底片",
+                    subtitle = if (recipe.captureMode == CapturePipelineMode.SPECTRAL_RAW) "胶片优先保留 RAW 底片" else "使用 JPEG 轻量出片",
+                    checked = recipe.captureMode == CapturePipelineMode.SPECTRAL_RAW,
+                    onCheckedChange = { onToggleCaptureMode() }
+                )
+                SettingsHairline()
+                SettingsSwitchRow(
+                    title = "高光保护 (A)",
+                    subtitle = "大光比下自动兼顾亮部与暗部",
+                    checked = recipe.smartExposureEnabled,
+                    onCheckedChange = { onToggleSmartExposure() }
+                )
+                SettingsHairline()
+                SettingsSwitchRow(
+                    title = "实时直方图",
+                    subtitle = "在取景画面左下角显示亮度与 RGB 分布",
+                    checked = histogramEnabled,
+                    onCheckedChange = { onToggleHistogram() }
+                )
+                SettingsHairline()
+                SettingsSwitchRow(
+                    title = "焦段取景框",
+                    subtitle = "广角画面内显示 28–85mm 构图白框",
+                    checked = framelineEnabled,
+                    onCheckedChange = { onToggleFrameline() }
+                )
+                SettingsHairline()
+                SettingsSwitchRow(
+                    title = "双重曝光",
+                    subtitle = "连拍两张叠影，或点下方进入双图工坊",
+                    checked = doubleExposureEnabled,
+                    onCheckedChange = {
+                        onToggleDoubleExposure()
+                        onDismiss()
+                    }
+                )
+                SettingsHairline()
+                SettingsNavRow(
+                    title = "双图重曝工坊",
+                    trailingValue = "相册选两张",
+                    onClick = {
+                        onDismiss()
+                        onOpenDoubleExposureStudio()
+                    }
+                )
+            }
+
+            // 2. 边框、水印与辅助
+            SettingsSection(title = "边框与辅助") {
+                SettingsSwitchRow(
+                    title = "自动画廊白框",
+                    subtitle = "按当前画幅比例自动留白",
+                    checked = recipe.whiteBorderEnabled,
+                    onCheckedChange = { onToggleWhiteBorder() }
+                )
+                SettingsHairline()
+                SettingsExpandableRow(
+                    title = "胶片黑边（13 款 1:1 复原）",
+                    trailingValue = recipe.activeRebateStyle.shortLabel,
+                    expanded = expandRebate,
+                    onClick = { expandRebate = !expandRebate }
+                )
+                AnimatedVisibility(
+                    visible = expandRebate,
+                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
+                    exit = shrinkVertically(tween(180)) + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF101012))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        app.spektracam.model.FilmRebateStyle.entries.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowItems.forEach { st ->
+                                    val sel = recipe.activeRebateStyle == st
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1A1A1E))
+                                            .border(
+                                                0.6.dp,
+                                                if (sel) Color.White else Color(0xFF28282E),
+                                                RoundedCornerShape(9.dp)
+                                            )
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectRebateStyle(st)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 7.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        RebateMiniThumbnail(style = st, selected = sel)
+                                        Text(
+                                            text = st.shortLabel,
+                                            color = if (sel) Color.Black else Color(0xFFE4E4E8),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                repeat(3 - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        }
+                        Text(
+                            text = recipe.activeRebateStyle.desc,
+                            color = Color(0xFF82828A),
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+                SettingsHairline()
+                SettingsSwitchRow(
+                    title = "构图九宫格",
+                    subtitle = "在取景画面叠加三分参考线",
+                    checked = showGrid,
+                    onCheckedChange = { onToggleGrid() }
+                )
+                SettingsHairline()
+                SettingsNavRow(
+                    title = "日期水印",
+                    trailingValue = recipe.dateStampStyle.label,
+                    onClick = onCycleDateStamp
+                )
+                SettingsHairline()
+                SettingsNavRow(
+                    title = "暗房配方与预设",
+                    trailingValue = "调整参数",
+                    onClick = {
+                        onDismiss()
+                        onOpenRecipe()
+                    }
+                )
+            }
+
+            // 3. 声音、视频与界面（平滑折叠展开）
+            SettingsSection(title = "相机偏好") {
+                // Collapsible Shutter Sound Selector
+                SettingsExpandableRow(
+                    title = "快门声音",
+                    trailingValue = shutterSoundProfile.label,
+                    expanded = expandShutter,
+                    onClick = { expandShutter = !expandShutter }
+                )
+                AnimatedVisibility(
+                    visible = expandShutter,
+                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
+                    exit = shrinkVertically(tween(180)) + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF101012))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        ShutterSoundProfile.entries.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowItems.forEach { p ->
+                                    val sel = shutterSoundProfile == p
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectShutterSound(p)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (p.isSilent) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                                            contentDescription = null,
+                                            tint = if (sel) Color.Black else Color(0xFF9A9AA2),
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = p.label,
+                                            color = if (sel) Color.Black else Color(0xFFE4E4E8),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            text = "${shutterSoundProfile.subtitle}（点按试听，支持音量键快门）",
+                            color = Color(0xFF7A7A82),
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+
+                SettingsHairline()
+
+                // Collapsible Video Spec Selector
+                SettingsExpandableRow(
+                    title = "视频规格",
+                    trailingValue = "${videoResolution.label} · ${videoFrameRate.shortLabel}帧",
+                    expanded = expandVideo,
+                    onClick = { expandVideo = !expandVideo }
+                )
+                AnimatedVisibility(
+                    visible = expandVideo,
+                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
+                    exit = shrinkVertically(tween(180)) + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF101012))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("分辨率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                VideoResolution.entries.forEach { res ->
+                                    val sel = videoResolution == res
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectVideoResolution(res)
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = res.label,
+                                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("帧率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                VideoFrameRate.entries.forEach { fps ->
+                                    val sel = videoFrameRate == fps
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectVideoFrameRate(fps)
+                                            }
+                                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                                    ) {
+                                        Text(
+                                            text = "${fps.shortLabel}帧",
+                                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
+                                            fontSize = 11.sp,
+                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                                            fontFamily = FontFamily.Monospace
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                SettingsHairline()
+
+                SettingsNavRow(
+                    title = "机身界面风格",
+                    trailingValue = uiStyle.label,
+                    onClick = {
+                        onToggleUiStyle()
+                        onDismiss()
+                    }
+                )
+                SettingsHairline()
+                SettingsSwitchRow(
+                    title = "允许横屏拍摄",
+                    subtitle = "横握手机自动切换双手横屏界面",
+                    checked = landscapeEnabled,
+                    onCheckedChange = { onToggleLandscape() }
+                )
+            }
+
+            // 4. 社区与更新（QQ 交流群 + 实时检测更新）
+            SettingsSection(title = "交流与更新") {
+                SettingsExpandableRow(
+                    title = "QQ 交流群",
+                    trailingValue = "3 个官方群",
+                    expanded = expandGroups,
+                    onClick = { expandGroups = !expandGroups }
+                )
+                AnimatedVisibility(
+                    visible = expandGroups,
+                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
+                    exit = shrinkVertically(tween(180)) + fadeOut()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF101012))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        TRED_QQ_GROUPS.forEach { grp ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(Color(0xFF18181C))
+                                    .clickable {
+                                        copyAndOpenQqGroup(context, grp.number)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Forum, contentDescription = null, tint = Color(0xFFB4B4BC), modifier = Modifier.size(15.dp))
+                                    Text(grp.label, color = Color(0xFFEAEAEF), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = grp.number,
+                                        color = Color(0xFFD4A955),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "复制群号", tint = Color(0xFF8A8A92), modifier = Modifier.size(13.dp))
+                                }
+                            }
+                        }
+                        Text(
+                            text = "点击任意群号即可复制并尝试唤起 QQ 加入交流反馈",
+                            color = Color(0xFF76767E),
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+
+                SettingsHairline()
+
+                // Real-time Check for Updates Row
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = updateCheckState !is UpdateCheckState.Checking) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onCheckForUpdates()
+                            }
+                            .padding(horizontal = 15.dp, vertical = 13.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("检测更新", color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
+                            val sub = when (updateCheckState) {
+                                is UpdateCheckState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                                is UpdateCheckState.Checking -> "正在实时检查最新版本..."
+                                is UpdateCheckState.UpToDate -> "已是最新版本 v${updateCheckState.currentVersion} (${updateCheckState.checkedAt})"
+                                is UpdateCheckState.UpdateAvailable -> "发现新版本 v${updateCheckState.latestVersion}"
+                                is UpdateCheckState.OfflineOrNoRelease -> updateCheckState.hint
+                            }
+                            Text(
+                                text = sub,
+                                color = if (updateCheckState is UpdateCheckState.UpdateAvailable) Color(0xFFD4A955) else Color(0xFF7D7D86),
+                                fontSize = 11.sp
+                            )
+                        }
+                        if (updateCheckState is UpdateCheckState.Checking) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.8.dp, color = Color.White)
+                        } else {
+                            Icon(Icons.Default.SystemUpdate, contentDescription = null, tint = Color(0xFF8E8E96), modifier = Modifier.size(17.dp))
+                        }
+                    }
+
+                    if (updateCheckState is UpdateCheckState.UpdateAvailable) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color(0xFF101012))
+                                .padding(horizontal = 15.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = updateCheckState.releaseNotes,
+                                color = Color(0xFFC8C8D0),
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(Color(0xFFF2F2F4))
+                                    .clickable {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updateCheckState.downloadUrl)))
+                                        }
+                                    }
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                            ) {
+                                Text("前往下载 v${updateCheckState.latestVersion}", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. 帮助与关于
+            SettingsSection(title = "帮助与关于") {
+                SettingsNavRow(
+                    title = "新手上手教程",
+                    trailingValue = "",
+                    onClick = {
+                        onDismiss()
+                        onOpenGuide()
+                    }
+                )
+                SettingsHairline()
+                SettingsNavRow(
+                    title = "诊断日志与反馈",
+                    trailingValue = "",
+                    onClick = {
+                        onDismiss()
+                        onOpenLogs()
+                    }
+                )
+                SettingsHairline()
+                SettingsNavRow(
+                    title = "开源许可与引擎信息",
+                    trailingValue = "",
+                    onClick = {
+                        onDismiss()
+                        onOpenLicenses()
+                    }
+                )
+            }
+        }
+    }
+}
+
+private fun copyAndOpenQqGroup(context: Context, groupNumber: String) {
+    runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("TRED QQ交流群", groupNumber))
+    }
+    val opened = runCatching {
+        val uri = Uri.parse("mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$groupNumber&card_type=group&source=qrcode")
+        val intent = Intent(Intent.ACTION_VIEW, uri).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+    Toast.makeText(
+        context,
+        if (opened) "已复制群号 $groupNumber 并打开 QQ" else "已复制 QQ 群号 $groupNumber，打开 QQ 搜索即可加入",
+        Toast.LENGTH_SHORT
+    ).show()
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            color = Color(0xFF7C7C84),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            letterSpacing = 0.5.sp,
+            modifier = Modifier.padding(start = 4.dp, bottom = 7.dp)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF141417))
+                .border(0.5.dp, Color(0xFF232328), RoundedCornerShape(14.dp))
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsHairline() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 15.dp)
+            .height(0.5.dp)
+            .background(Color(0xFF222227))
+    )
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 15.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
+            Spacer(Modifier.height(1.5.dp))
+            Text(subtitle, color = Color(0xFF7D7D86), fontSize = 11.sp, lineHeight = 14.5.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = Color(0xFFF2F2F5),
+                uncheckedThumbColor = Color(0xFF9A9AA2),
+                uncheckedTrackColor = Color(0xFF26262C),
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    title: String,
+    trailingValue: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (trailingValue.isNotBlank()) {
+                Text(trailingValue, color = Color(0xFF86868F), fontSize = 12.5.sp)
+            }
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color(0xFF5A5A62), modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsExpandableRow(
+    title: String,
+    trailingValue: String,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 15.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(trailingValue, color = Color(0xFF9E9EA8), fontSize = 12.5.sp)
+            Icon(
+                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = Color(0xFF707078),
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun RebateMiniThumbnail(
+    style: app.spektracam.model.FilmRebateStyle,
+    selected: Boolean
+) {
+    Canvas(
+        modifier = Modifier
+            .width(34.dp)
+            .height(24.dp)
+    ) {
+        val w = size.width
+        val h = size.height
+        val frameBg = Color(0xFF0A0A0B)
+        val innerPhoto = if (selected) Color(0xFF52525C) else Color(0xFF6B6B76)
+        val accent = when (style) {
+            app.spektracam.model.FilmRebateStyle.FUJI_35MM -> Color(0xFF6BD16B)
+            app.spektracam.model.FilmRebateStyle.CINESTILL_ECN2 -> Color(0xFFE8663C)
+            app.spektracam.model.FilmRebateStyle.ILFORD_BW -> Color(0xFFE0E0DC)
+            app.spektracam.model.FilmRebateStyle.CONTACT_SHEET -> Color(0xFFD93B32)
+            else -> Color(0xFFE5A43B)
+        }
+        drawRoundRect(
+            color = frameBg,
+            size = Size(w, h),
+            cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        )
+        when (style) {
+            app.spektracam.model.FilmRebateStyle.OFF -> {
+                drawRoundRect(
+                    color = innerPhoto,
+                    topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
+                    size = Size(w - 2.dp.toPx(), h - 2.dp.toPx()),
+                    cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx())
+                )
+            }
+            app.spektracam.model.FilmRebateStyle.KODAK_35MM,
+            app.spektracam.model.FilmRebateStyle.FUJI_35MM,
+            app.spektracam.model.FilmRebateStyle.CINESTILL_ECN2,
+            app.spektracam.model.FilmRebateStyle.ILFORD_BW,
+            app.spektracam.model.FilmRebateStyle.XPAN_PANO -> {
+                val topM = h * 0.24f
+                drawRect(innerPhoto, Offset(w * 0.08f, topM), Size(w * 0.84f, h - topM * 2f))
+                val holes = if (style == app.spektracam.model.FilmRebateStyle.XPAN_PANO) 7 else 5
+                val step = w / holes
+                for (i in 0 until holes) {
+                    val hx = i * step + step * 0.28f
+                    drawRect(Color(0xFFE6E4DC), Offset(hx, h * 0.06f), Size(step * 0.44f, h * 0.11f))
+                    drawRect(Color(0xFFE6E4DC), Offset(hx, h * 0.83f), Size(step * 0.44f, h * 0.11f))
+                }
+                drawLine(accent, Offset(w * 0.25f, h * 0.96f), Offset(w * 0.75f, h * 0.96f), strokeWidth = 1.dp.toPx())
+            }
+            app.spektracam.model.FilmRebateStyle.HALF_FRAME_135 -> {
+                val sideM = w * 0.22f
+                drawRect(innerPhoto, Offset(sideM, h * 0.08f), Size(w - sideM * 2f, h * 0.84f))
+                for (i in 0 until 4) {
+                    val hy = h * 0.12f + i * (h * 0.22f)
+                    drawRect(Color(0xFFE6E4DC), Offset(w * 0.05f, hy), Size(w * 0.10f, h * 0.11f))
+                    drawRect(Color(0xFFE6E4DC), Offset(w * 0.85f, hy), Size(w * 0.10f, h * 0.11f))
+                }
+            }
+            app.spektracam.model.FilmRebateStyle.HASSELBLAD_6X6 -> {
+                val pad = h * 0.14f
+                val side = h - pad * 2f
+                val l = (w - side) * 0.5f
+                drawRect(innerPhoto, Offset(l, pad), Size(side, side))
+                // Iconic dual V-notches on left edge
+                drawCircle(frameBg, radius = 1.6.dp.toPx(), center = Offset(l, pad + side * 0.22f))
+                drawCircle(frameBg, radius = 1.6.dp.toPx(), center = Offset(l, pad + side * 0.38f))
+            }
+            app.spektracam.model.FilmRebateStyle.LARGE_FORMAT_4X5 -> {
+                drawRect(innerPhoto, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f))
+                // Top-right sheet-film tactile notch code
+                drawCircle(Color(0xFFE6E4DC), radius = 1.2.dp.toPx(), center = Offset(w * 0.74f, 0f))
+                drawCircle(Color(0xFFE6E4DC), radius = 1.2.dp.toPx(), center = Offset(w * 0.84f, 0f))
+            }
+            app.spektracam.model.FilmRebateStyle.POLAROID_BLACK -> {
+                drawRect(innerPhoto, Offset(w * 0.18f, h * 0.10f), Size(w * 0.64f, h * 0.56f))
+            }
+            app.spektracam.model.FilmRebateStyle.CONTACT_SHEET -> {
+                drawRect(innerPhoto, Offset(w * 0.14f, h * 0.18f), Size(w * 0.72f, h * 0.64f))
+                drawLine(accent, Offset(w * 0.10f, h * 0.14f), Offset(w * 0.24f, h * 0.14f), strokeWidth = 1.2.dp.toPx())
+                drawLine(accent, Offset(w * 0.10f, h * 0.14f), Offset(w * 0.10f, h * 0.32f), strokeWidth = 1.2.dp.toPx())
+            }
+            else -> {
+                drawRect(innerPhoto, Offset(w * 0.12f, h * 0.16f), Size(w * 0.76f, h * 0.68f))
+            }
+        }
+    }
+}

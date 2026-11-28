@@ -1,0 +1,55 @@
+# ==============================================================================
+# TRED (SpektraCam) — Clean Public Repository .gitignore
+# Strictly excludes local build artifacts, machine paths, secrets, AI prompts,
+# session handoff docs, and any private / non-software files.
+# ==============================================================================
+
+# Gradle & Kotlin build caches / outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.cxx/
+.externalNativeBuild/
+
+# Local machine SDK / IDE configs (contain local filesystem paths)
+local.properties
+.idea/
+*.iml
+.vscode/
+
+# Signing keystores, credentials & secrets
+*.jks
+*.keystore
+*.p12
+*.pem
+.env
+.env.*
+*secret*
+*token*
+google-services.json
+
+# AI assistant workspace prompts, session memory & handoff docs (NEVER publish!)
+GEMINI.md
+PROJECT_MEMORY.md
+CLAUDE.md
+AGENTS.md
+.gemini/
+.agents/
+.cursor/
+scratch/
+handoff*
+*handoff*
+*prompt*.md
+*chat*.txt
+*chat*.md
+
+# Logs, backups & OS junk
+*.log
+*.tmp
+*.bak
+*.hprof
+.DS_Store
+Thumbs.db
+desktop.ini
