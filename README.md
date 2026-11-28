@@ -44,10 +44,10 @@
 ## 快速下载与安装
 
 > [!TIP]
-> - **GitHub Releases**：前往 [Releases 页面](https://github.com/taohei78-sketch/TRED/releases) 下载最新 Android 安装包（支持 Android 8.0+ / `arm64-v8a`）。
-> - **应用内更新**：在相机「设置 → 检测更新」中支持实时检测新版本并跳转获取。
-> - **QQ 交流群**：国内用户亦可加入下方 [交流社区](#交流社区) 获取最新测试包与胶片配方交流。
-> - **自行编译**：支持直接使用 JDK 17 + Android SDK 35 + Gradle 8.13 从源码完整构建，见下方 [从源码构建](#从源码构建)。
+> - **GitHub**：前往 [Latest Release](https://github.com/taohei78-sketch/TRED/releases/latest) 获取最新 Android 安装包（支持 Android 8.0+ / `arm64-v8a`）。
+> - **国内网盘**：[夸克网盘](https://pan.quark.cn/s/a8e7d3a99c0d) · [百度网盘](https://pan.baidu.com/s/1l9oqalVzudltzAp-PXvTTg?pwd=TRED)（提取码 `TRED`）· [迅雷云盘](https://pan.xunlei.com/s/VP7YYbcSBL7s6ZdEhH6ZaLehA1?pwd=uc4g)（提取码 `uc4g`），适合国内网络直接下载。
+> - **应用内更新**：在相机「设置 → 检测更新」中支持实时检测 GitHub 新版本并一键跳转下载；也可加入下方 [交流社区](#交流社区) 获取内测更新与胶片配方。
+> - **自行编译**：支持使用 JDK 17 + Android SDK 35 + Gradle 8.13 从源码完整构建，见下方 [从源码构建](#从源码构建)。
 
 ---
 
