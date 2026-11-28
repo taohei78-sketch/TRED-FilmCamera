@@ -64,7 +64,7 @@ object AppUpdateChecker {
 
     private const val TAG = "AppUpdateChecker"
     private const val REPO_OWNER = "taohei78-sketch"
-    private const val REPO_NAME = "TRED"
+    private const val REPO_NAME = "TRED-FilmCamera"
 
     const val DEFAULT_GITHUB_RELEASES_URL = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
     const val DEFAULT_QUARK_URL = "https://pan.quark.cn/s/a8e7d3a99c0d"
