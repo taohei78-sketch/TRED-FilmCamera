@@ -19,10 +19,12 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -56,8 +58,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.AddPhotoAlternate
 import androidx.compose.material.icons.outlined.AutoFixHigh
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Compare
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Filter
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Layers
@@ -145,34 +149,68 @@ fun FilmRollScreen(
     onRedevelopDoubleExposure: (String, FilmRecipe, DoubleExposureMode, Float, Boolean) -> Unit,
     onUseAsDoubleExposureFirst: (DevelopJob) -> Unit,
     onSaveEditedPhoto: (String, File) -> Unit,
-    onDelete: (String) -> Unit
+    onDelete: (String) -> Unit,
+    onBatchDelete: (List<String>) -> Unit = { ids -> ids.forEach(onDelete) },
+    onBatchRedevelop: (List<String>, FilmStock) -> Unit = { _, _ -> },
+    onBatchExport: (List<String>) -> Unit = {}
 ) {
+    val haptic = LocalHapticFeedback.current
     var viewerStartIndex by remember { mutableStateOf<Int?>(null) }
     var editingJob by remember { mutableStateOf<DevelopJob?>(null) }
-    var contactSelectMode by remember { mutableStateOf(false) }
-    var selectedForContact by remember { mutableStateOf<List<String>>(emptyList()) }
+    var batchSelectMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var showBatchStockPicker by remember { mutableStateOf(false) }
 
-    // If all photos were deleted while viewing, close viewer cleanly
-    LaunchedEffect(jobs.size) {
+    // Keep viewer & batch selection safely synced when jobs change or become empty
+    LaunchedEffect(jobs) {
         if (jobs.isEmpty()) {
             viewerStartIndex = null
             editingJob = null
-            contactSelectMode = false
-            selectedForContact = emptyList()
-        } else if (viewerStartIndex != null && viewerStartIndex!! >= jobs.size) {
-            viewerStartIndex = jobs.lastIndex
+            batchSelectMode = false
+            selectedIds = emptyList()
+            showBatchDeleteConfirm = false
+            showBatchStockPicker = false
+        } else {
+            if (viewerStartIndex != null && viewerStartIndex!! >= jobs.size) {
+                viewerStartIndex = jobs.lastIndex
+            }
+            if (selectedIds.isNotEmpty()) {
+                val valid = jobs.mapTo(HashSet()) { it.id }
+                val pruned = selectedIds.filter { it in valid }
+                if (pruned.size != selectedIds.size) {
+                    selectedIds = pruned
+                }
+            }
         }
     }
 
-    BackHandler(enabled = editingJob != null || viewerStartIndex != null || contactSelectMode) {
+    BackHandler(enabled = editingJob != null || viewerStartIndex != null || batchSelectMode) {
         when {
             editingJob != null -> editingJob = null
             viewerStartIndex != null -> viewerStartIndex = null
-            contactSelectMode -> {
-                contactSelectMode = false
-                selectedForContact = emptyList()
+            batchSelectMode -> {
+                batchSelectMode = false
+                selectedIds = emptyList()
             }
         }
+    }
+
+    val selectedJobObjects = remember(jobs, selectedIds) {
+        if (selectedIds.isEmpty()) emptyList()
+        else {
+            val map = jobs.associateBy { it.id }
+            selectedIds.mapNotNull { map[it] }
+        }
+    }
+    val selectedPhotoIds = remember(selectedJobObjects) {
+        selectedJobObjects.filter { !it.isVideo }.map { it.id }
+    }
+    val selectedDonePhotoIds = remember(selectedJobObjects) {
+        selectedJobObjects.filter { !it.isVideo && it.status == DevelopStatus.DONE }.map { it.id }
+    }
+    val selectedDoneAnyIds = remember(selectedJobObjects) {
+        selectedJobObjects.filter { it.status == DevelopStatus.DONE }.map { it.id }
     }
 
     Box(
@@ -187,7 +225,7 @@ fun FilmRollScreen(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Minimalist Editorial Header (zero bulky toolbar chrome)
+            // Minimalist Editorial Header (switches smoothly into Batch Multi-Select Header)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -198,12 +236,19 @@ fun FilmRollScreen(
                     modifier = Modifier
                         .size(36.dp)
                         .clip(CircleShape)
-                        .clickable(onClick = onBack),
+                        .clickable {
+                            if (batchSelectMode) {
+                                batchSelectMode = false
+                                selectedIds = emptyList()
+                            } else {
+                                onBack()
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回相机",
+                        contentDescription = if (batchSelectMode) "退出多选" else "返回相机",
                         tint = Color(0xFFF2F2F4),
                         modifier = Modifier.size(21.dp)
                     )
@@ -213,81 +258,124 @@ fun FilmRollScreen(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "相册",
-                        color = Color(0xFFF5F5F7),
+                        text = if (batchSelectMode) "已选 ${selectedIds.size} 项" else "相册",
+                        color = if (batchSelectMode) Color(0xFFE8B84B) else Color(0xFFF5F5F7),
                         fontSize = 19.sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.2.sp
                     )
                     val active = jobs.count { it.status == DevelopStatus.QUEUED || it.status == DevelopStatus.DEVELOPING }
                     Text(
-                        text = if (active > 0) "正在冲洗 $active 张 · 共 ${jobs.size} 项" else "${jobs.size} 项",
-                        color = if (active > 0) Color(0xFFD4A955) else Color(0xFF7D7D87),
-                        fontSize = 11.5.sp,
-                        fontFamily = FontFamily.Monospace
+                        text = when {
+                            batchSelectMode -> "支持批量换卷、导出、印样(2–9张)与删除"
+                            active > 0 -> "正在冲洗 $active 张 · 共 ${jobs.size} 项"
+                            else -> "${jobs.size} 项 · 长按可多选"
+                        },
+                        color = if (active > 0 && !batchSelectMode) Color(0xFFD4A955) else Color(0xFF7D7D87),
+                        fontSize = 11.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Single-photo Album Import -> Darkroom Develop
+                if (batchSelectMode) {
+                    val allSelected = jobs.isNotEmpty() && selectedIds.size == jobs.size
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF151518))
-                            .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
-                            .clickable(onClick = onImportAlbumPhoto)
-                            .padding(horizontal = 10.dp, vertical = 6.5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "导入冲洗", tint = Color(0xFFE8B84B), modifier = Modifier.size(14.dp))
-                        Text("导入", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF1A1A20))
+                                .border(0.6.dp, Color(0xFF32323C), RoundedCornerShape(999.dp))
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedIds = if (allSelected) emptyList() else jobs.map { it.id }
+                                }
+                                .padding(horizontal = 11.dp, vertical = 6.5.dp)
+                        ) {
+                            Text(
+                                text = if (allSelected) "全不选" else "全选",
+                                color = Color(0xFFEAEAEF),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFFE8B84B))
+                                .clickable {
+                                    batchSelectMode = false
+                                    selectedIds = emptyList()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.5.dp)
+                        ) {
+                            Text(
+                                text = "完成",
+                                color = Color.Black,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
-
-                    // 35mm Darkroom Contact Sheet multi-select toggle
+                } else {
                     Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(if (contactSelectMode) Color(0xFFE8B84B) else Color(0xFF151518))
-                            .border(0.6.dp, if (contactSelectMode) Color(0xFFE8B84B) else Color(0xFF282830), RoundedCornerShape(999.dp))
-                            .clickable {
-                                contactSelectMode = !contactSelectMode
-                                if (!contactSelectMode) selectedForContact = emptyList()
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // Batch Album Import (1–9 photos -> Darkroom Develop)
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF151518))
+                                .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
+                                .clickable(onClick = onImportAlbumPhoto)
+                                .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "批量导入冲洗", tint = Color(0xFFE8B84B), modifier = Modifier.size(14.dp))
+                            Text("导入", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        }
+
+                        // Multi-select Batch Management (Batch Delete / Redevelop / Export / Contact Sheet)
+                        if (jobs.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFF151518))
+                                    .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        batchSelectMode = true
+                                        selectedIds = emptyList()
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Outlined.Checklist, contentDescription = "批量管理", tint = Color(0xFFEAEAEF), modifier = Modifier.size(14.dp))
+                                Text("多选", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                             }
-                            .padding(horizontal = 10.dp, vertical = 6.5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.GridView,
-                            contentDescription = "暗房印样",
-                            tint = if (contactSelectMode) Color.Black else Color(0xFFEAEAEF),
-                            modifier = Modifier.size(13.5.dp)
-                        )
-                        Text(
-                            text = if (contactSelectMode) "取消" else "印样",
-                            color = if (contactSelectMode) Color.Black else Color(0xFFEAEAEF),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                        }
 
-                    // Two-Photo Double Exposure Studio
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF151518))
-                            .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
-                            .clickable(onClick = onOpenDoubleExposureStudio)
-                            .padding(horizontal = 10.dp, vertical = 6.5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(Icons.Outlined.Layers, contentDescription = "双图重曝", tint = Color(0xFFEAEAEF), modifier = Modifier.size(13.5.dp))
-                        Text("重曝", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        // Two-Photo Double Exposure Studio
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(Color(0xFF151518))
+                                .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
+                                .clickable(onClick = onOpenDoubleExposureStudio)
+                                .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Outlined.Layers, contentDescription = "双图重曝", tint = Color(0xFFEAEAEF), modifier = Modifier.size(13.5.dp))
+                            Text("重曝", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        }
                     }
                 }
             }
@@ -297,33 +385,41 @@ fun FilmRollScreen(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text("还没有照片", color = Color(0xFFDCDCE2), fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
-                        Text("返回拍摄，或点击右上角「导入」将相册旧图冲成胶片", color = Color(0xFF72727C), fontSize = 12.sp)
+                        Text("返回拍摄，或点击右上角「导入」一次选 1–9 张旧图冲成胶片", color = Color(0xFF72727C), fontSize = 12.sp)
                     }
                 }
             } else {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(3),
-                    contentPadding = PaddingValues(top = 2.dp, bottom = if (contactSelectMode) 96.dp else 20.dp),
+                    contentPadding = PaddingValues(top = 2.dp, bottom = if (batchSelectMode) 104.dp else 20.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     itemsIndexed(jobs, key = { _, job -> job.id }) { index, job ->
-                        val selOrder = if (contactSelectMode) selectedForContact.indexOf(job.id) + 1 else 0
+                        val selOrder = if (batchSelectMode) selectedIds.indexOf(job.id) + 1 else 0
                         MinimalGalleryTile(
                             job = job,
                             selectionIndex = selOrder,
-                            selectionMode = contactSelectMode,
+                            selectionMode = batchSelectMode,
                             onClick = {
-                                if (contactSelectMode) {
-                                    if (!job.isVideo && job.status == DevelopStatus.DONE) {
-                                        selectedForContact = if (job.id in selectedForContact) {
-                                            selectedForContact - job.id
-                                        } else if (selectedForContact.size < 9) {
-                                            selectedForContact + job.id
-                                        } else selectedForContact
+                                if (batchSelectMode) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    selectedIds = if (job.id in selectedIds) {
+                                        selectedIds - job.id
+                                    } else {
+                                        selectedIds + job.id
                                     }
                                 } else {
                                     viewerStartIndex = index
+                                }
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                if (!batchSelectMode) {
+                                    batchSelectMode = true
+                                    selectedIds = listOf(job.id)
+                                } else if (job.id !in selectedIds) {
+                                    selectedIds = selectedIds + job.id
                                 }
                             }
                         )
@@ -332,59 +428,83 @@ fun FilmRollScreen(
             }
         }
 
-        // Contact Sheet Multi-Select Bottom Action Dock
+        // Batch Multi-Select Bottom Action Dock (Redevelop / Contact Sheet / Export / Delete)
         AnimatedVisibility(
-            visible = contactSelectMode && viewerStartIndex == null && editingJob == null,
+            visible = batchSelectMode && viewerStartIndex == null && editingJob == null,
             enter = fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 },
             exit = fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xEE141418))
-                    .border(0.75.dp, Color(0xFFE8B84B).copy(alpha = 0.45f), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column {
-                    Text(
-                        text = "35mm 暗房接触印样",
-                        color = Color(0xFFF5F3EE),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "已选 ${selectedForContact.size} / 9 张（选择 2–9 张拼接齿孔底片页）",
-                        color = Color(0xFF9C9CA6),
-                        fontSize = 10.5.sp
-                    )
+            GalleryBatchActionDock(
+                selectedCount = selectedIds.size,
+                redevelopableCount = selectedPhotoIds.size,
+                contactSheetReadyCount = selectedDonePhotoIds.size,
+                exportableCount = selectedDoneAnyIds.size,
+                onRedevelopClick = { showBatchStockPicker = true },
+                onContactSheetClick = {
+                    val picked = selectedDonePhotoIds.take(9)
+                    batchSelectMode = false
+                    selectedIds = emptyList()
+                    onGenerateContactSheet(picked)
+                },
+                onExportClick = {
+                    val picked = selectedDoneAnyIds
+                    batchSelectMode = false
+                    selectedIds = emptyList()
+                    onBatchExport(picked)
+                },
+                onDeleteClick = { showBatchDeleteConfirm = true }
+            )
+        }
+
+        // Batch Delete Confirmation Dialog
+        if (showBatchDeleteConfirm && selectedIds.isNotEmpty()) {
+            val count = selectedIds.size
+            AlertDialog(
+                onDismissRequest = { showBatchDeleteConfirm = false },
+                containerColor = Color(0xFF16161A),
+                titleContentColor = Color.White,
+                textContentColor = Color(0xFFB4B4BE),
+                title = { Text("批量删除 $count 项？", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+                text = { Text("将从 TRED 相册与底片缓存中永久删除所选 $count 项，系统相册中已保存的成片副本不受影响。", fontSize = 13.sp) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val toRemove = selectedIds
+                        showBatchDeleteConfirm = false
+                        batchSelectMode = false
+                        selectedIds = emptyList()
+                        onBatchDelete(toRemove)
+                    }) {
+                        Text("确认删除", color = Color(0xFFFF6B6B), fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showBatchDeleteConfirm = false }) {
+                        Text("取消", color = Color(0xFFA0A0AA))
+                    }
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (selectedForContact.size >= 2) Color(0xFFE8B84B) else Color(0xFF2A2A32))
-                        .clickable(enabled = selectedForContact.size >= 2) {
-                            val picked = selectedForContact
-                            contactSelectMode = false
-                            selectedForContact = emptyList()
-                            onGenerateContactSheet(picked)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 7.5.dp)
-                ) {
-                    Text(
-                        text = "生成印样",
-                        color = if (selectedForContact.size >= 2) Color.Black else Color(0xFF70707A),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+            )
+        }
+
+        // Batch Change Film Stock / Redevelop Picker
+        if (showBatchStockPicker && selectedPhotoIds.isNotEmpty()) {
+            val firstSelectedStockUid = selectedJobObjects.firstOrNull { !it.isVideo }?.recipe?.stockUid
+                ?: stocks.firstOrNull()?.uid.orEmpty()
+            FilmCatalogSheet(
+                stocks = stocks,
+                selectedUid = firstSelectedStockUid,
+                onSelect = { stock ->
+                    val targets = selectedPhotoIds
+                    showBatchStockPicker = false
+                    batchSelectMode = false
+                    selectedIds = emptyList()
+                    onBatchRedevelop(targets, stock)
+                },
+                onDismiss = { showBatchStockPicker = false }
+            )
         }
 
         // 2) Smooth Animated Full-Screen Swipeable Pager Viewer
@@ -393,22 +513,26 @@ fun FilmRollScreen(
             enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.96f, animationSpec = tween(220)),
             exit = fadeOut(tween(170)) + scaleOut(targetScale = 0.96f, animationSpec = tween(170))
         ) {
-            val startIdx = (viewerStartIndex ?: 0).coerceIn(0, (jobs.size - 1).coerceAtLeast(0))
-            SwipeablePhotoViewer(
-                jobs = jobs,
-                initialIndex = startIdx,
-                stocks = stocks,
-                papersForStock = papersForStock,
-                onClose = { viewerStartIndex = null },
-                onOpenEditor = { job -> editingJob = job },
-                onRedevelop = onRedevelop,
-                onRedevelopDoubleExposure = onRedevelopDoubleExposure,
-                onUseAsDoubleExposureFirst = { job ->
-                    viewerStartIndex = null
-                    onUseAsDoubleExposureFirst(job)
-                },
-                onDelete = onDelete
-            )
+            // AnimatedVisibility continues composing its content during exit animation even after
+            // jobs becomes empty (e.g. deleting the last remaining photo) — guard strictly!
+            if (jobs.isNotEmpty()) {
+                val startIdx = (viewerStartIndex ?: 0).coerceIn(0, jobs.lastIndex)
+                SwipeablePhotoViewer(
+                    jobs = jobs,
+                    initialIndex = startIdx,
+                    stocks = stocks,
+                    papersForStock = papersForStock,
+                    onClose = { viewerStartIndex = null },
+                    onOpenEditor = { job -> editingJob = job },
+                    onRedevelop = onRedevelop,
+                    onRedevelopDoubleExposure = onRedevelopDoubleExposure,
+                    onUseAsDoubleExposureFirst = { job ->
+                        viewerStartIndex = null
+                        onUseAsDoubleExposureFirst(job)
+                    },
+                    onDelete = onDelete
+                )
+            }
         }
 
         // 3) Smooth Animated Pro Photo Editor Overlay
@@ -434,11 +558,107 @@ fun FilmRollScreen(
 }
 
 @Composable
+private fun GalleryBatchActionDock(
+    selectedCount: Int,
+    redevelopableCount: Int,
+    contactSheetReadyCount: Int,
+    exportableCount: Int,
+    onRedevelopClick: () -> Unit,
+    onContactSheetClick: () -> Unit,
+    onExportClick: () -> Unit,
+    onDeleteClick: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    val contactReady = contactSheetReadyCount in 2..9
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color(0xEE141418))
+            .border(0.75.dp, Color(0xFFE8B84B).copy(alpha = 0.35f), RoundedCornerShape(22.dp))
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BatchDockButton(
+            icon = Icons.Outlined.Filter,
+            label = "批量换卷",
+            enabled = redevelopableCount > 0,
+            accent = Color(0xFFE8B84B),
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onRedevelopClick()
+            }
+        )
+        BatchDockButton(
+            icon = Icons.Outlined.GridView,
+            label = if (contactReady) "印样(${contactSheetReadyCount})" else "印样(2-9)",
+            enabled = contactReady,
+            accent = Color(0xFFE8B84B),
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onContactSheetClick()
+            }
+        )
+        BatchDockButton(
+            icon = Icons.Outlined.FileDownload,
+            label = "批量导出",
+            enabled = exportableCount > 0,
+            accent = Color(0xFFF2F2F5),
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onExportClick()
+            }
+        )
+        BatchDockButton(
+            icon = Icons.Outlined.DeleteOutline,
+            label = if (selectedCount > 0) "删除($selectedCount)" else "删除",
+            enabled = selectedCount > 0,
+            accent = Color(0xFFFF6B6B),
+            onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onDeleteClick()
+            }
+        )
+    }
+}
+
+@Composable
+private fun BatchDockButton(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean,
+    accent: Color,
+    onClick: () -> Unit
+) {
+    val tint = if (enabled) accent else Color(0xFF54545E)
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Text(
+            text = label,
+            color = tint,
+            fontSize = 10.5.sp,
+            fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
+            maxLines = 1
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
 private fun MinimalGalleryTile(
     job: DevelopJob,
     selectionIndex: Int = 0,
     selectionMode: Boolean = false,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit = {}
 ) {
     var bmp by remember(job.outputPath, job.status, job.isVideo) { mutableStateOf<Bitmap?>(null) }
 
@@ -462,7 +682,10 @@ private fun MinimalGalleryTile(
             .aspectRatio(0.86f)
             .clip(RoundedCornerShape(2.dp))
             .background(Color(0xFF111114))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
     ) {
         val image = bmp
         if (image != null) {
@@ -475,37 +698,32 @@ private fun MinimalGalleryTile(
         }
 
         if (selectionMode) {
-            val isSelectable = !job.isVideo && job.status == DevelopStatus.DONE
-            if (!isSelectable) {
-                Box(modifier = Modifier.fillMaxSize().background(Color(0x99000000)))
-            } else {
-                if (selectionIndex > 0) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .border(2.dp, Color(0xFFE8B84B), RoundedCornerShape(2.dp))
-                            .background(Color(0x28E8B84B))
-                    )
-                }
+            if (selectionIndex > 0) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(if (selectionIndex > 0) Color(0xFFE8B84B) else Color(0x88141418))
-                        .border(1.2.dp, if (selectionIndex > 0) Color(0xFFE8B84B) else Color.White.copy(alpha = 0.72f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (selectionIndex > 0) {
-                        Text(
-                            text = selectionIndex.toString(),
-                            color = Color.Black,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
+                        .fillMaxSize()
+                        .border(2.dp, Color(0xFFE8B84B), RoundedCornerShape(2.dp))
+                        .background(Color(0x28E8B84B))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(if (selectionIndex > 0) Color(0xFFE8B84B) else Color(0x88141418))
+                    .border(1.2.dp, if (selectionIndex > 0) Color(0xFFE8B84B) else Color.White.copy(alpha = 0.72f), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                if (selectionIndex > 0) {
+                    Text(
+                        text = selectionIndex.toString(),
+                        color = Color.Black,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace
+                    )
                 }
             }
         }
@@ -610,10 +828,24 @@ private fun SwipeablePhotoViewer(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
+    if (jobs.isEmpty()) {
+        LaunchedEffect(Unit) { onClose() }
+        return
+    }
+
     val pagerState = rememberPagerState(
-        initialPage = initialIndex.coerceIn(0, (jobs.size - 1).coerceAtLeast(0)),
+        initialPage = initialIndex.coerceIn(0, jobs.lastIndex),
         pageCount = { jobs.size }
     )
+
+    // Keep pager page clamped whenever items are deleted (especially deleting the last page N/N)
+    LaunchedEffect(jobs.size) {
+        if (jobs.isEmpty()) {
+            onClose()
+        } else if (pagerState.currentPage >= jobs.size) {
+            pagerState.scrollToPage(jobs.lastIndex)
+        }
+    }
 
     var immersiveMode by remember { mutableStateOf(false) }
     var currentPageZoomed by remember { mutableStateOf(false) }
@@ -623,10 +855,10 @@ private fun SwipeablePhotoViewer(
     var showStockPicker by remember { mutableStateOf(false) }
     var showRecipeEditor by remember { mutableStateOf(false) }
     var showDoubleExpRemix by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var pendingDeleteJob by remember { mutableStateOf<DevelopJob?>(null) }
 
-    val currentIdx = pagerState.currentPage.coerceIn(0, (jobs.size - 1).coerceAtLeast(0))
-    val currentJob = jobs[currentIdx]
+    val currentIdx = pagerState.currentPage.coerceIn(0, jobs.lastIndex)
+    val currentJob = jobs.getOrNull(currentIdx) ?: return
     var draftRecipe by remember(currentJob.id, currentJob.recipe) { mutableStateOf(currentJob.recipe) }
 
     // Reset transient compare/live flags whenever user swipes to another photo
@@ -650,13 +882,14 @@ private fun SwipeablePhotoViewer(
         // 1) Seamless HorizontalPager
         HorizontalPager(
             state = pagerState,
+            key = { idx -> jobs.getOrNull(idx)?.id ?: "slot_$idx" },
             userScrollEnabled = !currentPageZoomed,
             beyondViewportPageCount = 1,
             pageSpacing = 12.dp,
             modifier = Modifier.fillMaxSize()
         ) { pageIdx ->
-            val job = jobs[pageIdx]
-            val isActivePage = pageIdx == pagerState.currentPage
+            val job = jobs.getOrNull(pageIdx) ?: return@HorizontalPager
+            val isActivePage = pageIdx == currentIdx
             ViewerMediaPage(
                 job = job,
                 isActivePage = isActivePage,
@@ -891,7 +1124,7 @@ private fun SwipeablePhotoViewer(
                         icon = Icons.Outlined.DeleteOutline,
                         label = "删除",
                         tint = Color(0xFFE06666),
-                        onClick = { showDeleteConfirm = true }
+                        onClick = { pendingDeleteJob = currentJob }
                     )
                 }
             }
@@ -944,13 +1177,14 @@ private fun SwipeablePhotoViewer(
         )
     }
 
-    if (showDeleteConfirm) {
+    val deleteTarget = pendingDeleteJob
+    if (deleteTarget != null) {
         AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
+            onDismissRequest = { pendingDeleteJob = null },
             containerColor = Color(0xFF141418),
             title = {
                 Text(
-                    text = if (currentJob.isVideo) "删除这段视频？" else "删除这张照片？",
+                    text = if (deleteTarget.isVideo) "删除这段视频？" else "删除这张照片？",
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
@@ -966,15 +1200,18 @@ private fun SwipeablePhotoViewer(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showDeleteConfirm = false
-                        onDelete(currentJob.id)
+                        pendingDeleteJob = null
+                        if (jobs.size <= 1) {
+                            onClose()
+                        }
+                        onDelete(deleteTarget.id)
                     }
                 ) {
                     Text("删除", color = Color(0xFFE05C5C), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
+                TextButton(onClick = { pendingDeleteJob = null }) {
                     Text("取消", color = Color(0xFFD0D0D8))
                 }
             }

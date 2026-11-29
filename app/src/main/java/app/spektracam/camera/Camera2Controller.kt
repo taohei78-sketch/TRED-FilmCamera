@@ -86,7 +86,9 @@ data class CameraHardwareState(
     val zoomRatio: Float = 1.0f,
     val availableLenses: List<CameraLensOption> = emptyList(),
     val activeLensId: String = "main",
+    val activeFocalEqMm: Int = 24,
     val flashMode: FlashMode = FlashMode.OFF,
+    val aeAfLocked: Boolean = false,
     val isCapturing: Boolean = false
 )
 
@@ -119,7 +121,25 @@ class Camera2Controller(
     private var jpegReader: ImageReader? = null
     private var rawReader: ImageReader? = null
 
+    private data class DiscoveredPhysCam(
+        val id: String,
+        val eqMm: Int,
+        val maxZ: Float,
+        val rawCap: Boolean,
+        val isSubCameraOfPrimary: Boolean,
+        val isPublic: Boolean,
+        val maxJpegPixels: Long
+    )
+
     private var activeCameraId: String = "0"
+    private var primaryBackId: String = "0"
+    private var primaryBaseMm: Int = 24
+    private var primaryMinZoom: Float = 1.0f
+    private var primaryMaxZoom: Float = 4.0f
+    private var discoveredStandalonePhys: List<DiscoveredPhysCam> = emptyList()
+    private var discoveredPrimarySubPhys: List<DiscoveredPhysCam> = emptyList()
+    private val failedCameraIds = mutableSetOf<String>()
+    private val failedPhysicalSubIds = mutableSetOf<String>()
     private var activePhysicalSubId: String? = null
     private var activePhysicalSubChars: CameraCharacteristics? = null
     private var sensorOrientation: Int = 90
@@ -136,8 +156,11 @@ class Camera2Controller(
     @Volatile private var sessionHasJpeg: Boolean = true
     @Volatile private var isOpening: Boolean = false
     @Volatile private var pendingReopenCameraId: String? = null
+    @Volatile private var openRequestGeneration: Int = 0
     @Volatile private var liveZoomRatio: Float = 1.0f
     @Volatile private var zoomRampGeneration: Int = 0
+    @Volatile private var aeAfLocked: Boolean = false
+    private var lockedMeterRegion: MeteringRectangle? = null
     @Volatile var onLensHandoffReady: (() -> Unit)? = null
 
     // Live hardware telemetry updated smoothly on every preview frame (zero GC)
@@ -245,7 +268,7 @@ class Camera2Controller(
      */
     fun onLiveHighlightMeterSample(clippedFraction: Float, brightFraction: Float, meanLuma: Float) {
         val s = _state.value
-        if (!autoExposureGuardEnabled || s.manualExposure || s.isCapturing || abs(s.evCompensationStops) > 0.05f) {
+        if (!autoExposureGuardEnabled || s.manualExposure || s.aeAfLocked || s.isCapturing || abs(s.evCompensationStops) > 0.05f) {
             if (abs(s.autoHighlightBiasEv) > 0.01f) {
                 _state.value = s.copy(autoHighlightBiasEv = 0f)
             }
@@ -276,16 +299,27 @@ class Camera2Controller(
         }
     }
 
-    private fun shouldAttachRawForCurrentLens(rawCapable: Boolean): Boolean {
+    private fun shouldAttachRawForLens(
+        cameraId: String,
+        physicalSubId: String?,
+        zoomRatio: Float,
+        rawCapable: Boolean
+    ): Boolean {
         if (!rawStreamRequested || !rawCapable) return false
-        // When explicitly targeting a physical telephoto/ultrawide sub-camera, attach RAW only if 1.0x & supported
-        if (activePhysicalSubId != null) {
-            return _state.value.zoomRatio in 0.98f..1.25f
-        }
-        val z = _state.value.zoomRatio
-        // On logical main camera: keep 12-bit RAW attached for 24mm (1.0x), 28mm (1.17x), 35mm (1.46x).
-        // Detach RAW for ultrawide (<0.98x) and telephoto (>1.56x) so vendor HAL unlocks optical lenses!
-        return z in 0.98f..1.56f
+        // Keep 12-bit RAW strictly on primary back main lens for 24mm (1.0x), 28mm (1.17x), 35mm (1.46x).
+        // Detach RAW on all ultrawide (<0.98x), telephoto (>1.56x), and standalone/sub physical lenses
+        // so OEM HALs unlock optical telephotos, OIS, and HIGH_QUALITY MFNR JPEG pipeline without failing session configure!
+        if (cameraId != primaryBackId || physicalSubId != null) return false
+        return zoomRatio in 0.98f..1.56f
+    }
+
+    private fun shouldAttachRawForCurrentLens(rawCapable: Boolean): Boolean {
+        return shouldAttachRawForLens(
+            cameraId = activeCameraId,
+            physicalSubId = activePhysicalSubId,
+            zoomRatio = _state.value.zoomRatio,
+            rawCapable = rawCapable
+        )
     }
 
     fun setRawStreamEnabled(enabled: Boolean) {
@@ -306,7 +340,9 @@ class Camera2Controller(
 
     private fun discoverBackLenses() {
         try {
-            val backIds = cameraManager.cameraIdList.filter { id ->
+            val publicIds = cameraManager.cameraIdList.toList()
+            val publicIdSet = publicIds.toSet()
+            val publicBackIds = publicIds.filter { id ->
                 runCatching {
                     val c = cameraManager.getCameraCharacteristics(id)
                     val facing = c.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
@@ -316,15 +352,17 @@ class Camera2Controller(
                     facing && maxJpeg != null && maxJpeg.width >= 1280 && maxJpeg.height >= 720
                 }.getOrDefault(false)
             }
-            if (backIds.isEmpty()) return
+            if (publicBackIds.isEmpty()) return
 
-            // Exact v1.0.0 primary back camera selection
-            val primaryId = cameraManager.cameraIdList.firstOrNull { id ->
+            // Exact v1.0.0 primary back camera selection (preserves 24/28/35mm 12-bit RAW color science)
+            val primaryId = publicIds.firstOrNull { id ->
                 runCatching {
                     cameraManager.getCameraCharacteristics(id)
                         .get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
                 }.getOrDefault(false)
-            } ?: backIds.first()
+            } ?: publicBackIds.first()
+            primaryBackId = primaryId
+
             val primaryChars = cameraManager.getCameraCharacteristics(primaryId)
             val zoomRange = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 primaryChars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
@@ -332,17 +370,8 @@ class Camera2Controller(
 
             val minZ = zoomRange?.lower ?: 1.0f
             val maxZ = zoomRange?.upper ?: (primaryChars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4.0f)
-
-            data class PhysCam(
-                val id: String,
-                val eqMm: Int,
-                val maxZ: Float,
-                val rawCap: Boolean,
-                val isSubCameraOfPrimary: Boolean
-            )
-
-            val standalonePhys = mutableListOf<PhysCam>()
-            val primarySubPhys = mutableListOf<PhysCam>()
+            primaryMinZoom = minZ
+            primaryMaxZoom = maxZ
 
             val rawPrimaryEq = estimate35mmFocal(primaryChars)
             val baseMm = when {
@@ -350,51 +379,161 @@ class Camera2Controller(
                 rawPrimaryEq in 26..27 -> 26
                 else -> rawPrimaryEq.coerceIn(22, 28)
             }
+            primaryBaseMm = baseMm
 
             val diagLines = StringBuilder()
             diagLines.append("PrimaryId=").append(primaryId)
+                .append(" public=[").append(publicIds.joinToString(",")).append("]")
                 .append(" base=").append(baseMm).append("mm")
                 .append(" zoom=[").append("%.2f".format(minZ)).append("..").append("%.1f".format(maxZ)).append("]\n")
 
-            // 1) Inspect all standalone back cameras in cameraIdList
-            for (id in backIds) {
+            // Build universal candidate ID pool:
+            // 1) All public cameraIdList entries
+            // 2) Concurrent camera IDs (API 30+, occasionally includes aux IDs omitted from cameraIdList)
+            // 3) All Android P+ physicalCameraIds under public back cameras
+            // 4) Hidden OEM auxiliary physical IDs (OPPO/OnePlus 4..9, Xiaomi 20..29 & 60..65, vivo 2..9, Samsung 50..60, etc.)
+            val candidateIds = LinkedHashSet<String>()
+            candidateIds.addAll(publicIds)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                runCatching {
+                    cameraManager.concurrentCameraIds.forEach { set -> candidateIds.addAll(set) }
+                }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                for (pid in publicBackIds) {
+                    runCatching {
+                        cameraManager.getCameraCharacteristics(pid).physicalCameraIds.forEach { candidateIds.add(it) }
+                    }
+                }
+            }
+            for (n in 0..99) {
+                candidateIds.add(n.toString())
+            }
+
+            val standalonePhys = mutableListOf<DiscoveredPhysCam>()
+            val primarySubPhys = mutableListOf<DiscoveredPhysCam>()
+            val inspectedIds = HashSet<String>()
+            val extraPhysFromHiddenLogical = LinkedHashSet<String>()
+            val skippedProbed = mutableListOf<String>()
+
+            fun inspectStandaloneCandidate(id: String) {
+                if (!inspectedIds.add(id)) return
+                val isPublic = id in publicIdSet
                 runCatching {
                     val c = cameraManager.getCameraCharacteristics(id)
-                    val map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return@runCatching
-                    if (map.getOutputSizes(SurfaceTexture::class.java).isNullOrEmpty()) return@runCatching
+                    val facing = c.get(CameraCharacteristics.LENS_FACING)
+                    if (facing != CameraCharacteristics.LENS_FACING_BACK) {
+                        if (!isPublic) skippedProbed.add("$id(facing=$facing)")
+                        return@runCatching
+                    }
+                    val map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                    if (map == null) {
+                        if (!isPublic) skippedProbed.add("$id(noMap)")
+                        return@runCatching
+                    }
+                    if (map.getOutputSizes(SurfaceTexture::class.java).isNullOrEmpty()) {
+                        if (!isPublic) skippedProbed.add("$id(noST)")
+                        return@runCatching
+                    }
+                    val maxJpg = map.getOutputSizes(ImageFormat.JPEG)
+                        ?.maxByOrNull { it.width.toLong() * it.height.toLong() }
+                    if (maxJpg == null) {
+                        if (!isPublic) skippedProbed.add("$id(noJpg)")
+                        return@runCatching
+                    }
+                    val maxJpgPx = maxJpg.width.toLong() * maxJpg.height.toLong()
+                    if (isPublic) {
+                        if (maxJpg.width < 1280 || maxJpg.height < 720) return@runCatching
+                    } else {
+                        // Filter out 2MP (1600x1200 = 1.92MP) junk macro/depth sensors on hidden IDs while keeping all real 3MP..200MP telephotos!
+                        if (maxJpg.width < 1600 || maxJpg.height < 1200 || maxJpgPx < 2_500_000L) {
+                            skippedProbed.add("$id(small=${maxJpg.width}x${maxJpg.height})")
+                            return@runCatching
+                        }
+                    }
+                    val focalLengths = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                    val primaryFocal = focalLengths?.firstOrNull()
+                    if (primaryFocal == null || primaryFocal <= 0.1f) {
+                        if (!isPublic) skippedProbed.add("$id(noFl)")
+                        return@runCatching
+                    }
+
+                    val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
+                    val isMonochrome = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                        caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MONOCHROME)
+                    if (isMonochrome && id != primaryId) {
+                        if (!isPublic) skippedProbed.add("$id(mono)")
+                        return@runCatching
+                    }
+
+                    val physIds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        runCatching { c.physicalCameraIds }.getOrDefault(emptySet())
+                    } else emptySet()
+                    if (physIds.isNotEmpty()) {
+                        extraPhysFromHiddenLogical.addAll(physIds)
+                    }
+                    val isLogicalMulti = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
+                        caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA) &&
+                        physIds.size >= 2
+
                     val eq = estimate35mmFocal(c)
                     val mz = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         c.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)?.upper ?: 4f
                     } else {
                         c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4f
                     }
-                    val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
                     val hasRaw = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) &&
                         !map.getOutputSizes(ImageFormat.RAW_SENSOR).isNullOrEmpty()
-                    val maxJpg = map.getOutputSizes(ImageFormat.JPEG)?.maxByOrNull { it.width.toLong() * it.height.toLong() }
-                    val physIds = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                        runCatching { c.physicalCameraIds.joinToString(",") }.getOrDefault("")
-                    } else ""
+                    val physStr = physIds.joinToString(",")
                     diagLines.append("  cam=").append(id)
                         .append(" eq=").append(eq).append("mm")
+                        .append(" fl=").append("%.2f".format(primaryFocal))
                         .append(" raw=").append(hasRaw)
                         .append(" maxZ=").append("%.1f".format(mz))
-                        .append(" jpg=").append(maxJpg?.width ?: 0).append('x').append(maxJpg?.height ?: 0)
-                        .append(if (physIds.isNotEmpty()) " phys=[$physIds]" else "")
+                        .append(" jpg=").append(maxJpg.width).append('x').append(maxJpg.height)
+                        .append(if (isLogicalMulti) " logical" else "")
+                        .append(if (!isPublic) " [hidden]" else "")
+                        .append(if (physStr.isNotEmpty()) " phys=[$physStr]" else "")
                         .append('\n')
-                    if (eq in 11..260) {
-                        standalonePhys.add(PhysCam(id, eq, mz, hasRaw, isSubCameraOfPrimary = false))
+
+                    // Only standalone physical cameras (non-logical multi-cam) enter standalonePhys for direct opening!
+                    if (!isLogicalMulti && eq in 10..320) {
+                        standalonePhys.add(
+                            DiscoveredPhysCam(
+                                id = id,
+                                eqMm = eq,
+                                maxZ = mz.coerceAtLeast(1.0f),
+                                rawCap = hasRaw,
+                                isSubCameraOfPrimary = false,
+                                isPublic = isPublic,
+                                maxJpegPixels = maxJpgPx
+                            )
+                        )
                     }
                 }
             }
 
-            // 2) Inspect Android P+ physical sub-cameras behind logical primaryId (e.g. OPPO/OnePlus/Xiaomi 3x/6x periscopes!)
+            // Pass 1: inspect public + concurrent + hidden 0..99
+            for (id in candidateIds) {
+                inspectStandaloneCandidate(id)
+            }
+            // Pass 2: inspect any physicalCameraIds uncovered inside hidden logical cameras
+            for (id in extraPhysFromHiddenLogical) {
+                inspectStandaloneCandidate(id)
+            }
+            if (skippedProbed.isNotEmpty()) {
+                diagLines.append("  probedSkipped=").append(skippedProbed.joinToString(",")).append('\n')
+            }
+
+            // 2) Inspect Android P+ physical sub-cameras behind logical primaryId
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val subIds = runCatching { primaryChars.physicalCameraIds }.getOrDefault(emptySet())
                 for (subId in subIds) {
                     runCatching {
                         val c = cameraManager.getCameraCharacteristics(subId)
                         if (c.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) return@runCatching
+                        val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
+                        if (caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MONOCHROME)) return@runCatching
                         val map = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP) ?: return@runCatching
                         val maxJpg = map.getOutputSizes(ImageFormat.JPEG)
                             ?.maxByOrNull { it.width.toLong() * it.height.toLong() } ?: return@runCatching
@@ -405,7 +544,6 @@ class Camera2Controller(
                         } else {
                             c.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4f
                         }
-                        val caps = c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: IntArray(0)
                         val hasRaw = caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW) &&
                             !map.getOutputSizes(ImageFormat.RAW_SENSOR).isNullOrEmpty()
                         diagLines.append("  subPhys=").append(subId)
@@ -413,105 +551,319 @@ class Camera2Controller(
                             .append(" raw=").append(hasRaw)
                             .append(" jpg=").append(maxJpg.width).append('x').append(maxJpg.height)
                             .append('\n')
-                        if (eq in 11..260) {
-                            primarySubPhys.add(PhysCam(subId, eq, mz, hasRaw, isSubCameraOfPrimary = true))
+                        if (eq in 10..320) {
+                            primarySubPhys.add(
+                                DiscoveredPhysCam(
+                                    id = subId,
+                                    eqMm = eq,
+                                    maxZ = mz.coerceAtLeast(1.0f),
+                                    rawCap = hasRaw,
+                                    isSubCameraOfPrimary = true,
+                                    isPublic = subId in publicIdSet,
+                                    maxJpegPixels = maxJpg.width.toLong() * maxJpg.height.toLong()
+                                )
+                            )
                         }
                     }
                 }
             }
 
-            val lenses = mutableListOf<CameraLensOption>()
+            discoveredStandalonePhys = standalonePhys
+            discoveredPrimarySubPhys = primarySubPhys
 
-            // Ultrawide option (14mm / 16mm)
-            val discreteUw = standalonePhys.filter { it.id != primaryId && it.eqMm < (baseMm * 0.78f) }.minByOrNull { it.eqMm }
-            val subUw = primarySubPhys.filter { it.eqMm < (baseMm * 0.78f) }.minByOrNull { it.eqMm }
-            when {
-                discreteUw != null -> {
-                    val uwMm = discreteUw.eqMm.coerceIn(12, 18)
-                    lenses.add(CameraLensOption("mm_$uwMm", "${uwMm}mm", discreteUw.id, 1.0f, uwMm, null))
-                }
-                minZ < 0.90f -> {
-                    val uwMm = (baseMm * minZ).roundToInt().let { if (it <= 15) 14 else 16 }
-                    lenses.add(CameraLensOption("mm_$uwMm", "${uwMm}mm", primaryId, minZ, uwMm, null))
-                }
-                subUw != null -> {
-                    val uwMm = subUw.eqMm.coerceIn(12, 18)
-                    lenses.add(CameraLensOption("mm_$uwMm", "${uwMm}mm", primaryId, 1.0f, uwMm, subUw.id))
-                }
+            val lenses = rebuildLensOptionsLocked(preserveActiveId = false, diagPrefix = diagLines.toString())
+            if (lenses.isNotEmpty()) {
+                _state.value = _state.value.copy(
+                    minZoom = minZ,
+                    maxZoom = maxZ
+                )
             }
-
-            // Main wide option (24mm / 26mm)
-            lenses.add(CameraLensOption("main", "${baseMm}mm", primaryId, 1.0f, baseMm, null))
-
-            val discreteTeles = standalonePhys.filter { it.id != primaryId && it.eqMm >= (baseMm * 1.55f) }
-            val subTeles = primarySubPhys.filter { it.eqMm >= (baseMm * 1.55f) }
-
-            val maxReachMm = maxOf(
-                (baseMm * maxZ).roundToInt(),
-                standalonePhys.maxOfOrNull { (it.eqMm * it.maxZ).roundToInt() } ?: (baseMm * 4),
-                subTeles.maxOfOrNull { (it.eqMm * it.maxZ).roundToInt() } ?: (baseMm * 4)
-            )
-
-            for (mm in listOf(28, 35, 50, 70, 85, 120, 135, 200)) {
-                if (mm <= baseMm + 1) continue
-                if (mm > maxReachMm + 6) continue
-
-                // Priority 1: Standalone physical telephoto camera in cameraIdList (direct open!)
-                // Require mm >= 45 & tight 1.06x ceiling so 35mm stays true 35mm on 24mm 12-bit RAW
-                // instead of jumping prematurely to a 40-50mm portrait/telephoto lens.
-                val standaloneMatch = if (mm >= 45) {
-                    discreteTeles
-                        .filter { it.eqMm <= (mm * 1.06f).roundToInt() && (mm.toFloat() / it.eqMm) <= it.maxZ }
-                        .maxByOrNull { it.eqMm }
-                } else null
-                if (standaloneMatch != null) {
-                    val z = (mm.toFloat() / standaloneMatch.eqMm.coerceAtLeast(10)).coerceIn(1.0f, standaloneMatch.maxZ)
-                    lenses.add(CameraLensOption("mm_$mm", "${mm}mm", standaloneMatch.id, z, mm, null))
-                    continue
-                }
-
-                // Priority 2: Physical periscope sub-camera behind logical primaryId (bound via OutputConfiguration.setPhysicalCameraId!)
-                val subMatch = if (mm >= 45) {
-                    subTeles
-                        .filter { it.eqMm <= (mm * 1.06f).roundToInt() && (mm.toFloat() / it.eqMm) <= it.maxZ }
-                        .maxByOrNull { it.eqMm }
-                } else null
-                if (subMatch != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val z = (mm.toFloat() / subMatch.eqMm.coerceAtLeast(10)).coerceIn(1.0f, subMatch.maxZ)
-                    lenses.add(CameraLensOption("mm_$mm", "${mm}mm", primaryId, z, mm, subMatch.id))
-                    continue
-                }
-
-                // Priority 3: Logical zoom on primaryId (with RAW detached above 1.56x so HAL switches optical periscope!)
-                val logicalRatio = mm.toFloat() / baseMm.toFloat()
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && logicalRatio >= minZ * 0.96f && logicalRatio <= maxZ) {
-                    val clamped = logicalRatio.coerceIn(minZ, maxZ)
-                    lenses.add(CameraLensOption("mm_$mm", "${mm}mm", primaryId, clamped, mm, null))
-                } else {
-                    val bestPhys = standalonePhys.filter { it.eqMm <= (mm * 1.15f) }.maxByOrNull { it.eqMm }
-                    if (bestPhys != null) {
-                        val z = (mm.toFloat() / bestPhys.eqMm.toFloat()).coerceIn(1.0f, bestPhys.maxZ)
-                        lenses.add(CameraLensOption("mm_$mm", "${mm}mm", bestPhys.id, z, mm, null))
-                    }
-                }
-            }
-
-            diagLines.append("Lenses: ").append(
-                lenses.joinToString(" | ") {
-                    "${it.label}(cam=${it.cameraId}${if (it.physicalCameraId != null) ":phys=${it.physicalCameraId}" else ""},z=${"%.2f".format(it.zoomRatio)})"
-                }
-            )
-            AppLogger.setCameraSummary(diagLines.toString())
-            AppLogger.i(TAG, "Discovered lenses:\n$diagLines")
-
-            _state.value = _state.value.copy(
-                availableLenses = lenses,
-                activeLensId = "main",
-                minZoom = minZ,
-                maxZoom = maxZ
-            )
         } catch (t: Throwable) {
             AppLogger.w(TAG, "Lens discovery failed", t)
+        }
+    }
+
+    private fun dedupePhysByFocal(list: List<DiscoveredPhysCam>): List<DiscoveredPhysCam> {
+        val sorted = list.sortedWith(
+            compareByDescending<DiscoveredPhysCam> { it.isPublic }
+                .thenBy { it.id.toIntOrNull() ?: Int.MAX_VALUE }
+                .thenByDescending { it.maxJpegPixels }
+        )
+        val picked = mutableListOf<DiscoveredPhysCam>()
+        for (cam in sorted) {
+            if (picked.none { abs(it.eqMm - cam.eqMm) <= 3 }) {
+                picked.add(cam)
+            }
+        }
+        return picked
+    }
+
+    private fun rebuildLensOptionsLocked(
+        preserveActiveId: Boolean,
+        diagPrefix: String? = null
+    ): List<CameraLensOption> {
+        val primaryId = primaryBackId
+        val baseMm = primaryBaseMm
+        val minZ = primaryMinZoom
+        val maxZ = primaryMaxZoom
+
+        val usableStandalone = discoveredStandalonePhys.filter { it.id !in failedCameraIds }
+        val usableSub = discoveredPrimarySubPhys.filter { it.id !in failedPhysicalSubIds }
+
+        val lenses = mutableListOf<CameraLensOption>()
+
+        // 1) Ultrawide option (12mm..18mm)
+        val discreteUw = dedupePhysByFocal(
+            usableStandalone.filter { it.id != primaryId && it.eqMm < (baseMm * 0.78f) }
+        ).minByOrNull { it.eqMm }
+        val subUw = dedupePhysByFocal(
+            usableSub.filter { it.eqMm < (baseMm * 0.78f) }
+        ).minByOrNull { it.eqMm }
+        when {
+            discreteUw != null -> {
+                val uwMm = discreteUw.eqMm.coerceIn(12, 18)
+                lenses.add(CameraLensOption("mm_$uwMm", "${uwMm}mm", discreteUw.id, 1.0f, uwMm, null, isOpticalNative = true))
+            }
+            minZ < 0.90f -> {
+                val uwMm = (baseMm * minZ).roundToInt().let { if (it <= 15) 14 else 16 }
+                lenses.add(CameraLensOption("mm_$uwMm", "${uwMm}mm", primaryId, minZ, uwMm, null, isOpticalNative = true))
+            }
+            subUw != null -> {
+                val uwMm = subUw.eqMm.coerceIn(12, 18)
+                lenses.add(CameraLensOption("mm_$uwMm", "${uwMm}mm", primaryId, 1.0f, uwMm, subUw.id, isOpticalNative = true))
+            }
+        }
+
+        // 2) Main wide option (24mm / 26mm)
+        lenses.add(CameraLensOption("main", "${baseMm}mm", primaryId, 1.0f, baseMm, null, isOpticalNative = true))
+
+        // 3) Deduplicated physical telephotos & periscopes (standalone + sub-camera)
+        val discreteTeles = dedupePhysByFocal(
+            usableStandalone.filter { it.id != primaryId && it.eqMm >= (baseMm * 1.55f) }
+        )
+        val subTeles = dedupePhysByFocal(
+            usableSub.filter { it.eqMm >= (baseMm * 1.55f) }
+        )
+        val allOpticalTeles = dedupePhysByFocal(discreteTeles + subTeles).sortedBy { it.eqMm }
+
+        val maxReachMm = maxOf(
+            (baseMm * maxZ).roundToInt(),
+            discreteTeles.maxOfOrNull { (it.eqMm * it.maxZ).roundToInt() } ?: (baseMm * 4),
+            subTeles.maxOfOrNull { (it.eqMm * it.maxZ).roundToInt() } ?: (baseMm * 4)
+        ).coerceAtMost(300)
+
+        // Start from classic photography focal lengths, and align nearby telephoto slots to each
+        // physical telephoto/periscope's exact native focal length (e.g., 75mm / 80mm / 115mm / 135mm)
+        // so EVERY physical optical lens gets a guaranteed 1.00x native zero-crop slot!
+        val targetSlots = mutableListOf(28, 35, 50, 70, 85, 120, 135, 200)
+        for (tele in allOpticalTeles) {
+            val nativeMm = tele.eqMm
+            if (nativeMm < 48 || nativeMm > 280) continue
+            val nearestIdx = targetSlots.indices
+                .filter { targetSlots[it] >= 48 }
+                .minByOrNull { abs(targetSlots[it] - nativeMm) }
+            if (nearestIdx != null) {
+                val nearest = targetSlots[nearestIdx]
+                val diffRatio = abs(nearest - nativeMm).toFloat() / nearest.toFloat()
+                if (diffRatio <= 0.10f) {
+                    targetSlots[nearestIdx] = nativeMm
+                } else if (targetSlots.none { abs(it - nativeMm) <= 4 }) {
+                    targetSlots.add(nativeMm)
+                }
+            } else {
+                targetSlots.add(nativeMm)
+            }
+        }
+        val orderedSlots = targetSlots.distinct().sorted()
+
+        for (mm in orderedSlots) {
+            if (mm <= baseMm + 1) continue
+            if (mm > maxReachMm + 6) continue
+
+            // Priority 1: Standalone physical telephoto camera (public or probed hidden ID — direct open!)
+            // Require mm >= 45 & tight 1.06x ceiling so 35mm stays true 35mm on 24mm 12-bit RAW.
+            val standaloneMatch = if (mm >= 45) {
+                discreteTeles
+                    .filter { it.eqMm <= (mm * 1.06f).roundToInt() && (mm.toFloat() / it.eqMm) <= it.maxZ }
+                    .maxByOrNull { it.eqMm }
+            } else null
+            if (standaloneMatch != null) {
+                val z = (mm.toFloat() / standaloneMatch.eqMm.coerceAtLeast(10)).coerceIn(1.0f, standaloneMatch.maxZ)
+                val isNative = z <= 1.06f
+                lenses.add(CameraLensOption("mm_$mm", "${mm}mm", standaloneMatch.id, z, mm, null, isOpticalNative = isNative))
+                continue
+            }
+
+            // Priority 2: Physical periscope sub-camera behind logical primaryId (bound via OutputConfiguration.setPhysicalCameraId)
+            val subMatch = if (mm >= 45) {
+                subTeles
+                    .filter { it.eqMm <= (mm * 1.06f).roundToInt() && (mm.toFloat() / it.eqMm) <= it.maxZ }
+                    .maxByOrNull { it.eqMm }
+            } else null
+            if (subMatch != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val z = (mm.toFloat() / subMatch.eqMm.coerceAtLeast(10)).coerceIn(1.0f, subMatch.maxZ)
+                val isNative = z <= 1.06f
+                lenses.add(CameraLensOption("mm_$mm", "${mm}mm", primaryId, z, mm, subMatch.id, isOpticalNative = isNative))
+                continue
+            }
+
+            // Priority 3: Logical zoom on primaryId (with RAW detached above 1.56x so HAL SAT switches optical periscope!)
+            val logicalRatio = mm.toFloat() / baseMm.toFloat()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && logicalRatio >= minZ * 0.96f && logicalRatio <= maxZ) {
+                val clamped = logicalRatio.coerceIn(minZ, maxZ)
+                lenses.add(CameraLensOption("mm_$mm", "${mm}mm", primaryId, clamped, mm, null))
+            } else {
+                val bestPhys = usableStandalone.filter { it.eqMm <= (mm * 1.15f) }.maxByOrNull { it.eqMm }
+                if (bestPhys != null) {
+                    val z = (mm.toFloat() / bestPhys.eqMm.toFloat()).coerceIn(1.0f, bestPhys.maxZ)
+                    lenses.add(CameraLensOption("mm_$mm", "${mm}mm", bestPhys.id, z, mm, null))
+                }
+            }
+        }
+
+        val summaryLine = "Lenses: " + lenses.joinToString(" | ") {
+            "${it.label}(cam=${it.cameraId}${if (it.physicalCameraId != null) ":phys=${it.physicalCameraId}" else ""},z=${"%.2f".format(it.zoomRatio)})"
+        }
+        if (diagPrefix != null) {
+            val fullDiag = diagPrefix + summaryLine
+            AppLogger.setCameraSummary(fullDiag)
+            AppLogger.i(TAG, "Discovered lenses:\n$fullDiag")
+        } else {
+            AppLogger.i(TAG, "Rebuilt lenses (failedCam=$failedCameraIds failedPhys=$failedPhysicalSubIds):\n$summaryLine")
+        }
+
+        val nextActiveId = if (preserveActiveId) {
+            val curId = _state.value.activeLensId
+            if (lenses.any { it.id == curId }) curId else "main"
+        } else {
+            "main"
+        }
+
+        val activeMm = lenses.firstOrNull { it.id == nextActiveId }?.focalEqMm ?: baseMm
+        _state.value = _state.value.copy(
+            availableLenses = lenses,
+            activeLensId = nextActiveId,
+            activeFocalEqMm = activeMm
+        )
+        return lenses
+    }
+
+    /**
+     * Resolves any continuous millimeter value (e.g. 14mm..200mm from the focal ruler dial)
+     * to the best physical sensor + exact zoomRatio while preserving 24-35mm RAW & optical telephotos.
+     */
+    fun resolveLensForContinuousMm(targetMm: Int): CameraLensOption? {
+        val lenses = _state.value.availableLenses
+        if (lenses.isEmpty()) return null
+        val minMm = lenses.minOf { it.focalEqMm }
+        val maxMm = lenses.maxOf { it.focalEqMm }
+        val mm = targetMm.coerceIn(minMm, maxMm)
+        lenses.firstOrNull { it.focalEqMm == mm }?.let { return it }
+
+        val baseMm = primaryBaseMm.coerceAtLeast(18)
+        val uwLens = lenses.firstOrNull { it.focalEqMm < baseMm }
+        if (mm < baseMm && uwLens != null) {
+            if (uwLens.cameraId == primaryBackId && uwLens.physicalCameraId == null) {
+                val z = (mm.toFloat() / baseMm.toFloat()).coerceIn(primaryMinZoom, 1.0f)
+                return CameraLensOption("mm_$mm", "${mm}mm", primaryBackId, z, mm, null, isOpticalNative = false)
+            }
+            val z = (mm.toFloat() / uwLens.focalEqMm.coerceAtLeast(10)).coerceIn(1.0f, 2.0f)
+            return CameraLensOption("mm_$mm", "${mm}mm", uwLens.cameraId, z, mm, uwLens.physicalCameraId, isOpticalNative = false)
+        }
+
+        // Check optical telephoto lenses for mm >= 45
+        val usableStandalone = discoveredStandalonePhys.filter { it.id !in failedCameraIds && it.id != primaryBackId && it.eqMm >= (baseMm * 1.55f) }
+        val usableSub = discoveredPrimarySubPhys.filter { it.id !in failedPhysicalSubIds && it.eqMm >= (baseMm * 1.55f) }
+        if (mm >= 45) {
+            val stand = usableStandalone
+                .filter { it.eqMm <= mm && (mm.toFloat() / it.eqMm) <= it.maxZ }
+                .maxByOrNull { it.eqMm }
+            if (stand != null) {
+                val z = (mm.toFloat() / stand.eqMm.coerceAtLeast(10)).coerceIn(1.0f, stand.maxZ)
+                return CameraLensOption("mm_$mm", "${mm}mm", stand.id, z, mm, null, isOpticalNative = z <= 1.03f)
+            }
+            val sub = usableSub
+                .filter { it.eqMm <= mm && (mm.toFloat() / it.eqMm) <= it.maxZ }
+                .maxByOrNull { it.eqMm }
+            if (sub != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val z = (mm.toFloat() / sub.eqMm.coerceAtLeast(10)).coerceIn(1.0f, sub.maxZ)
+                return CameraLensOption("mm_$mm", "${mm}mm", primaryBackId, z, mm, sub.id, isOpticalNative = z <= 1.03f)
+            }
+        }
+        val logicalZ = (mm.toFloat() / baseMm.toFloat()).coerceIn(primaryMinZoom, primaryMaxZoom)
+        return CameraLensOption("mm_$mm", "${mm}mm", primaryBackId, logicalZ, mm, null, isOpticalNative = mm == baseMm)
+    }
+
+    /**
+     * Immediate zero-ramp continuous focal adjustment for silky ruler scrubbing (14mm..200mm).
+     * Stays on the active session at 60fps when sensor & RAW state are unchanged, and seamlessly
+     * triggers session/sensor handoff only when crossing a physical optical boundary!
+     */
+    /**
+     * Silky 60fps continuous focal-length update for the Leica Scroll-Wheel Ruler:
+     * - While [commitHardwareSwitch] is false (finger actively dragging): NEVER tears down the
+     *   CameraDevice or CaptureSession mid-swipe! Applies hardware zoom immediately at 60fps
+     *   within the currently open camera's zoom range so 14mm..200mm scrubbing has ZERO stutter.
+     * - When [commitHardwareSwitch] is true (finger lifted or paused 160ms): cleanly performs at
+     *   most ONE physical sensor or RAW-stream handoff if needed.
+     */
+    fun setContinuousFocalMm(targetMm: Int, commitHardwareSwitch: Boolean = true) {
+        val lens = resolveLensForContinuousMm(targetMm) ?: return
+        bgHandler.post {
+            zoomRampGeneration++
+            val prevLens = _state.value.availableLenses.minByOrNull { abs(it.focalEqMm - lens.focalEqMm) }
+            val matchedId = if (prevLens != null && abs(prevLens.focalEqMm - lens.focalEqMm) == 0) prevLens.id else lens.id
+            val needReopen = activeCameraId != lens.cameraId || cameraDevice == null
+            val physChanged = activePhysicalSubId != lens.physicalCameraId
+            val effectiveRawCap = computeEffectiveRawSupported(characteristics, activePhysicalSubChars)
+            val wantRaw = shouldAttachRawForLens(lens.cameraId, lens.physicalCameraId, lens.zoomRatio, effectiveRawCap)
+            val rawChanged = wantRaw != (rawReader != null) || (!wantRaw && !sessionHasJpeg)
+
+            if (!needReopen && !physChanged && !rawChanged) {
+                liveZoomRatio = lens.zoomRatio
+                _state.value = _state.value.copy(
+                    activeLensId = matchedId,
+                    activeFocalEqMm = lens.focalEqMm,
+                    zoomRatio = lens.zoomRatio
+                )
+                updateRepeatingPreview()
+                return@post
+            }
+
+            if (!commitHardwareSwitch) {
+                // Mid-drag fast path: keep preview silky on the currently open camera without
+                // reopening hardware or tearing down CaptureSession until drag settles!
+                val curChars = characteristics
+                if (cameraDevice != null && captureSession != null && curChars != null) {
+                    val curBaseMm = if (activeCameraId == primaryBackId) {
+                        primaryBaseMm.coerceAtLeast(18)
+                    } else {
+                        estimate35mmFocal(curChars).coerceAtLeast(12)
+                    }
+                    val curRange = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        curChars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE)
+                    } else null
+                    val curMinZ = curRange?.lower ?: 1.0f
+                    val curMaxZ = (curRange?.upper ?: (curChars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4.0f))
+                        .coerceAtMost(10.0f)
+                    val desiredCurZoom = (lens.focalEqMm.toFloat() / curBaseMm.toFloat()).coerceIn(curMinZ, curMaxZ)
+                    liveZoomRatio = desiredCurZoom
+                    _state.value = _state.value.copy(
+                        activeLensId = matchedId,
+                        activeFocalEqMm = lens.focalEqMm,
+                        zoomRatio = desiredCurZoom
+                    )
+                    updateRepeatingPreview()
+                } else {
+                    _state.value = _state.value.copy(
+                        activeLensId = matchedId,
+                        activeFocalEqMm = lens.focalEqMm
+                    )
+                }
+                return@post
+            }
+
+            selectLens(lens.copy(id = matchedId))
         }
     }
 
@@ -521,7 +873,7 @@ class Camera2Controller(
         if (sensor == null || sensor.width <= 0f || sensor.height <= 0f) return 24
         val diag = hypot(sensor.width.toDouble(), sensor.height.toDouble()).toFloat()
         if (diag <= 0.1f) return 24
-        return ((focal * 43.27f) / diag).roundToInt().coerceIn(10, 260)
+        return ((focal * 43.27f) / diag).roundToInt().coerceIn(10, 320)
     }
 
     /**
@@ -534,13 +886,12 @@ class Camera2Controller(
         if (s.isFrontCamera) return true
         if (activeCameraId != lens.cameraId || cameraDevice == null) return true
         if (activePhysicalSubId != lens.physicalCameraId) return true
-        val wantRaw = if (!rawStreamRequested || !s.rawSupported) {
-            false
-        } else if (lens.physicalCameraId != null) {
-            lens.zoomRatio in 0.98f..1.25f
-        } else {
-            lens.zoomRatio in 0.98f..1.56f
-        }
+        val wantRaw = shouldAttachRawForLens(
+            cameraId = lens.cameraId,
+            physicalSubId = lens.physicalCameraId,
+            zoomRatio = lens.zoomRatio,
+            rawCapable = s.rawSupported
+        )
         val currentlyHasRaw = rawReader != null
         return wantRaw != currentlyHasRaw || (!wantRaw && !sessionHasJpeg)
     }
@@ -594,9 +945,13 @@ class Camera2Controller(
             activePhysicalSubChars = lens.physicalCameraId?.let { pid ->
                 runCatching { cameraManager.getCameraCharacteristics(pid) }.getOrNull()
             }
+            aeAfLocked = false
+            lockedMeterRegion = null
             _state.value = _state.value.copy(
                 activeLensId = lens.id,
-                zoomRatio = lens.zoomRatio
+                activeFocalEqMm = lens.focalEqMm,
+                zoomRatio = lens.zoomRatio,
+                aeAfLocked = false
             )
             AppLogger.i(
                 TAG,
@@ -665,10 +1020,14 @@ class Camera2Controller(
             val nextFront = !_state.value.isFrontCamera
             activePhysicalSubId = null
             activePhysicalSubChars = null
+            aeAfLocked = false
+            lockedMeterRegion = null
             _state.value = _state.value.copy(
                 isFrontCamera = nextFront,
                 zoomRatio = 1f,
                 activeLensId = if (nextFront) "front" else "main",
+                activeFocalEqMm = primaryBaseMm,
+                aeAfLocked = false,
                 flashMode = if (nextFront) FlashMode.OFF else _state.value.flashMode
             )
             closeCameraInternal()
@@ -739,30 +1098,40 @@ class Camera2Controller(
         bgHandler.post { updateRepeatingPreview() }
     }
 
+    private fun computeMeteringRegion(chars: CameraCharacteristics, normX: Float, normY: Float): MeteringRectangle? {
+        val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return null
+        val nx = normX.coerceIn(0.05f, 0.95f)
+        val ny = normY.coerceIn(0.05f, 0.95f)
+        val (sensorX, sensorY) = when (displayRotationSurface) {
+            Surface.ROTATION_90 -> Pair((nx * activeArray.width()).roundToInt(), (ny * activeArray.height()).roundToInt())
+            Surface.ROTATION_270 -> Pair(((1f - nx) * activeArray.width()).roundToInt(), ((1f - ny) * activeArray.height()).roundToInt())
+            else -> Pair((ny * activeArray.width()).roundToInt(), ((1f - nx) * activeArray.height()).roundToInt())
+        }
+        val halfW = (activeArray.width() * 0.08f).roundToInt()
+        val halfH = (activeArray.height() * 0.08f).roundToInt()
+        val rect = Rect(
+            (sensorX - halfW).coerceIn(0, activeArray.width() - 1),
+            (sensorY - halfH).coerceIn(0, activeArray.height() - 1),
+            (sensorX + halfW).coerceIn(1, activeArray.width()),
+            (sensorY + halfH).coerceIn(1, activeArray.height())
+        )
+        return MeteringRectangle(rect, MeteringRectangle.METERING_WEIGHT_MAX - 1)
+    }
+
     fun triggerTapFocus(normX: Float, normY: Float) {
         bgHandler.post {
             val chars = activePhysicalSubChars ?: characteristics ?: return@post
             val session = captureSession ?: return@post
             val device = cameraDevice ?: return@post
             val surface = previewSurface ?: return@post
-            val activeArray = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE) ?: return@post
+            val region = computeMeteringRegion(chars, normX, normY) ?: return@post
 
-            val nx = normX.coerceIn(0.05f, 0.95f)
-            val ny = normY.coerceIn(0.05f, 0.95f)
-            val (sensorX, sensorY) = when (displayRotationSurface) {
-                Surface.ROTATION_90 -> Pair((nx * activeArray.width()).roundToInt(), (ny * activeArray.height()).roundToInt())
-                Surface.ROTATION_270 -> Pair(((1f - nx) * activeArray.width()).roundToInt(), ((1f - ny) * activeArray.height()).roundToInt())
-                else -> Pair((ny * activeArray.width()).roundToInt(), ((1f - nx) * activeArray.height()).roundToInt())
+            if (aeAfLocked) {
+                aeAfLocked = false
+                lockedMeterRegion = null
+                _state.value = _state.value.copy(aeAfLocked = false)
             }
-            val halfW = (activeArray.width() * 0.08f).roundToInt()
-            val halfH = (activeArray.height() * 0.08f).roundToInt()
-            val rect = Rect(
-                (sensorX - halfW).coerceIn(0, activeArray.width() - 1),
-                (sensorY - halfH).coerceIn(0, activeArray.height() - 1),
-                (sensorX + halfW).coerceIn(1, activeArray.width()),
-                (sensorY + halfH).coerceIn(1, activeArray.height())
-            )
-            val region = MeteringRectangle(rect, MeteringRectangle.METERING_WEIGHT_MAX - 1)
+
             runCatching {
                 val builder = createPreviewBuilder(device, surface) ?: return@runCatching
                 val maxAf = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
@@ -778,6 +1147,68 @@ class Camera2Controller(
                 session.capture(builder.build(), null, bgHandler)
                 updateRepeatingPreview()
             }
+        }
+    }
+
+    /**
+     * Long-press AE/AF Lock: locks focus distance, auto-exposure, and white balance on the chosen
+     * metering region so street & backlit recomposition never shifts brightness or focus!
+     */
+    fun lockAeAf(normX: Float, normY: Float) {
+        bgHandler.post {
+            val chars = activePhysicalSubChars ?: characteristics ?: return@post
+            val session = captureSession ?: return@post
+            val device = cameraDevice ?: return@post
+            val surface = previewSurface ?: return@post
+            val region = computeMeteringRegion(chars, normX, normY) ?: return@post
+
+            aeAfLocked = true
+            lockedMeterRegion = region
+            _state.value = _state.value.copy(aeAfLocked = true, autoHighlightBiasEv = 0f)
+
+            runCatching {
+                val builder = createPreviewBuilder(device, surface) ?: return@runCatching
+                val maxAf = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+                val maxAe = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+                if (maxAf > 0) {
+                    builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(region))
+                    builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO)
+                    builder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_START)
+                }
+                if (maxAe > 0) {
+                    builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
+                }
+                builder.set(CaptureRequest.CONTROL_AE_LOCK, true)
+                builder.set(CaptureRequest.CONTROL_AWB_LOCK, true)
+                session.capture(builder.build(), null, bgHandler)
+                updateRepeatingPreview()
+            }
+            AppLogger.i(TAG, "AE/AF locked at (%.2f, %.2f)".format(normX, normY))
+        }
+    }
+
+    fun unlockAeAf() {
+        bgHandler.post {
+            if (!aeAfLocked && !_state.value.aeAfLocked) return@post
+            aeAfLocked = false
+            lockedMeterRegion = null
+            _state.value = _state.value.copy(aeAfLocked = false)
+            val session = captureSession
+            val device = cameraDevice
+            val surface = previewSurface
+            if (session != null && device != null && surface != null) {
+                runCatching {
+                    val cancelBuilder = createPreviewBuilder(device, surface)
+                    if (cancelBuilder != null) {
+                        cancelBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER, CameraMetadata.CONTROL_AF_TRIGGER_CANCEL)
+                        cancelBuilder.set(CaptureRequest.CONTROL_AE_LOCK, false)
+                        cancelBuilder.set(CaptureRequest.CONTROL_AWB_LOCK, false)
+                        session.capture(cancelBuilder.build(), null, bgHandler)
+                    }
+                }
+                updateRepeatingPreview()
+            }
+            AppLogger.i(TAG, "AE/AF unlocked")
         }
     }
 
@@ -925,8 +1356,8 @@ class Camera2Controller(
 
         val s = _state.value
         val z = s.zoomRatio
-        val useRaw = (pendingCapturePreferRaw && s.rawSupported && rawReader != null &&
-            ((activePhysicalSubId != null && z in 0.98f..1.25f) || (activePhysicalSubId == null && z in 0.98f..1.56f))) ||
+        val useRaw = (pendingCapturePreferRaw && rawReader != null &&
+            shouldAttachRawForLens(activeCameraId, activePhysicalSubId, z, s.rawSupported)) ||
             (jpegReader == null && rawReader != null)
 
         val willFireFlash = flashStrategy == FlashCaptureStrategy.AE_ALWAYS_FLASH ||
@@ -993,9 +1424,15 @@ class Camera2Controller(
                         val aeStateRes = result.get(CaptureResult.CONTROL_AE_STATE)
                         val isoRes = result.get(CaptureResult.SENSOR_SENSITIVITY)
                         val expRes = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+                        val focalRes = result.get(CaptureResult.LENS_FOCAL_LENGTH)
+                        val activePhysRes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            runCatching { result.get(CaptureResult.LOGICAL_MULTI_CAMERA_ACTIVE_PHYSICAL_ID) }.getOrNull()
+                        } else null
                         AppLogger.i(
                             TAG,
-                            "Still completed: strategy=$flashStrategy flashState=$fState aeMode=$aeModeRes " +
+                            "Still completed: cam=$activeCameraId activePhys=${activePhysRes ?: "-"} " +
+                                "focal=${focalRes?.let { "%.2fmm".format(it) } ?: "-"} " +
+                                "strategy=$flashStrategy flashState=$fState aeMode=$aeModeRes " +
                                 "aeState=$aeStateRes iso=$isoRes expNs=$expRes"
                         )
                         synchronized(captureLock) {
@@ -1103,6 +1540,7 @@ class Camera2Controller(
             return
         }
         pendingReopenCameraId = null
+        val reqGen = ++openRequestGeneration
         try {
             isOpening = true
             activeCameraId = selectedId
@@ -1150,6 +1588,10 @@ class Camera2Controller(
 
             cameraManager.openCamera(selectedId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
+                    if (reqGen != openRequestGeneration) {
+                        runCatching { camera.close() }
+                        return
+                    }
                     isOpening = false
                     val queued = pendingReopenCameraId
                     if (queued != null && queued != selectedId) {
@@ -1170,23 +1612,85 @@ class Camera2Controller(
                 }
 
                 override fun onDisconnected(camera: CameraDevice) {
-                    isOpening = false
+                    if (reqGen == openRequestGeneration) isOpening = false
                     AppLogger.w(TAG, "CameraDevice disconnected cam=$selectedId")
                     camera.close()
                     if (cameraDevice === camera) cameraDevice = null
                 }
 
                 override fun onError(camera: CameraDevice, error: Int) {
+                    if (reqGen != openRequestGeneration) {
+                        runCatching { camera.close() }
+                        return
+                    }
                     isOpening = false
                     AppLogger.e(TAG, "CameraDevice error=$error cam=$selectedId")
                     camera.close()
                     if (cameraDevice === camera) cameraDevice = null
+                    handleAuxiliaryCameraFailureLocked(
+                        failedCamId = selectedId,
+                        failedPhysSubId = activePhysicalSubId,
+                        reason = "onError($error)"
+                    )
                 }
             }, bgHandler)
         } catch (t: Throwable) {
             isOpening = false
             AppLogger.e(TAG, "openSpecificCameraInternal failed for $selectedId", t)
+            handleAuxiliaryCameraFailureLocked(
+                failedCamId = selectedId,
+                failedPhysSubId = activePhysicalSubId,
+                reason = "openException(${t.javaClass.simpleName})"
+            )
         }
+    }
+
+    /**
+     * Universal zero-regression self-healing fallback:
+     * If a probed hidden auxiliary telephoto camera ID or physical sub-camera binding is rejected
+     * by an OEM HAL/SELinux policy, blacklist that ID for this session, rebuild lens options using
+     * the next best physical/logical candidate, sync BOTH zoomRatio & liveZoomRatio, and seamlessly
+     * reopen the working camera without ever leaving the user on a black screen!
+     */
+    private fun handleAuxiliaryCameraFailureLocked(
+        failedCamId: String,
+        failedPhysSubId: String?,
+        reason: String
+    ): Boolean {
+        if (_state.value.isFrontCamera) return false
+        val currentLens = _state.value.availableLenses.firstOrNull { it.id == _state.value.activeLensId }
+        val targetMm = currentLens?.focalEqMm ?: primaryBaseMm
+
+        val added = when {
+            failedPhysSubId != null -> failedPhysicalSubIds.add(failedPhysSubId)
+            failedCamId != primaryBackId -> failedCameraIds.add(failedCamId)
+            else -> false
+        }
+        if (!added) return false
+
+        AppLogger.w(
+            TAG,
+            "Auxiliary lens cam=$failedCamId phys=${failedPhysSubId ?: "-"} rejected ($reason); " +
+                "blacklisting and falling back cleanly for ${targetMm}mm"
+        )
+        closeCameraInternal()
+        val rebuilt = rebuildLensOptionsLocked(preserveActiveId = true)
+        val fallbackLens = rebuilt.firstOrNull { it.id == _state.value.activeLensId }
+            ?: rebuilt.minByOrNull { abs(it.focalEqMm - targetMm) }
+            ?: rebuilt.firstOrNull { it.id == "main" }
+            ?: return false
+
+        activePhysicalSubId = fallbackLens.physicalCameraId
+        activePhysicalSubChars = fallbackLens.physicalCameraId?.let { pid ->
+            runCatching { cameraManager.getCameraCharacteristics(pid) }.getOrNull()
+        }
+        liveZoomRatio = fallbackLens.zoomRatio
+        _state.value = _state.value.copy(
+            activeLensId = fallbackLens.id,
+            zoomRatio = fallbackLens.zoomRatio
+        )
+        openSpecificCameraInternal(fallbackLens.cameraId)
+        return true
     }
 
     @Suppress("DEPRECATION")
@@ -1297,24 +1801,34 @@ class Camera2Controller(
                 )
                 if (cameraDevice !== camera) return
                 when {
-                    // If OEM rejected explicit physical sub-camera binding, fall back cleanly to logical zoom on primaryId
+                    // If OEM rejected explicit physical sub-camera binding, blacklist & fall back cleanly to logical zoom on primaryId
                     physicalSubId != null -> {
+                        failedPhysicalSubIds.add(physicalSubId)
                         activePhysicalSubId = null
                         activePhysicalSubChars = null
-                        // Recompute logical zoom ratio for current focal length on primaryId
                         val currentLens = _state.value.availableLenses.firstOrNull { it.id == _state.value.activeLensId }
                         val mainLens = _state.value.availableLenses.firstOrNull { it.id == "main" }
                         if (currentLens != null && mainLens != null && mainLens.focalEqMm > 0) {
                             val fallbackLogicalZ = (currentLens.focalEqMm.toFloat() / mainLens.focalEqMm.toFloat())
                                 .coerceIn(_state.value.minZoom, _state.value.maxZoom)
+                            liveZoomRatio = fallbackLogicalZ
                             _state.value = _state.value.copy(zoomRatio = fallbackLogicalZ)
                         }
+                        rebuildLensOptionsLocked(preserveActiveId = true)
                         createSession(camera, chars, allowRaw = false, includeJpeg = true, physicalSubId = null)
                     }
                     // Tier 2: Keep 12-bit RAW alive via Android Camera2 CDD-guaranteed 2-surface [Preview + RAW]
                     allowRaw && includeJpeg -> createSession(camera, chars, allowRaw = true, includeJpeg = false, physicalSubId = null)
                     // Tier 3: Fall back to JPEG-only
                     allowRaw && !includeJpeg -> createSession(camera, chars, allowRaw = false, includeJpeg = true, physicalSubId = null)
+                    // Tier 4: Standalone auxiliary/hidden camera rejected even plain JPEG session -> self-heal to next lens!
+                    activeCameraId != primaryBackId && !_state.value.isFrontCamera -> {
+                        handleAuxiliaryCameraFailureLocked(
+                            failedCamId = activeCameraId,
+                            failedPhysSubId = null,
+                            reason = "sessionConfigureFailed"
+                        )
+                    }
                 }
             }
         }
@@ -1346,12 +1860,29 @@ class Camera2Controller(
             if (cameraDevice === camera) {
                 when {
                     physicalSubId != null -> {
+                        failedPhysicalSubIds.add(physicalSubId)
                         activePhysicalSubId = null
                         activePhysicalSubChars = null
+                        val currentLens = _state.value.availableLenses.firstOrNull { it.id == _state.value.activeLensId }
+                        val mainLens = _state.value.availableLenses.firstOrNull { it.id == "main" }
+                        if (currentLens != null && mainLens != null && mainLens.focalEqMm > 0) {
+                            val fallbackLogicalZ = (currentLens.focalEqMm.toFloat() / mainLens.focalEqMm.toFloat())
+                                .coerceIn(_state.value.minZoom, _state.value.maxZoom)
+                            liveZoomRatio = fallbackLogicalZ
+                            _state.value = _state.value.copy(zoomRatio = fallbackLogicalZ)
+                        }
+                        rebuildLensOptionsLocked(preserveActiveId = true)
                         createSession(camera, chars, allowRaw = false, includeJpeg = true, physicalSubId = null)
                     }
                     allowRaw && includeJpeg -> createSession(camera, chars, allowRaw = true, includeJpeg = false, physicalSubId = null)
                     allowRaw && !includeJpeg -> createSession(camera, chars, allowRaw = false, includeJpeg = true, physicalSubId = null)
+                    activeCameraId != primaryBackId && !_state.value.isFrontCamera -> {
+                        handleAuxiliaryCameraFailureLocked(
+                            failedCamId = activeCameraId,
+                            failedPhysSubId = null,
+                            reason = "createSessionException(${t.javaClass.simpleName})"
+                        )
+                    }
                 }
             }
         }
@@ -1447,7 +1978,23 @@ class Camera2Controller(
         val isFlashActive = flashStrategy != FlashCaptureStrategy.NONE
 
         runCatching { builder.set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO) }
-        runCatching { builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) }
+        val holdLock = aeAfLocked && !s.manualExposure && !isFlashActive
+        if (holdLock) {
+            runCatching { builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_AUTO) }
+            runCatching { builder.set(CaptureRequest.CONTROL_AE_LOCK, true) }
+            runCatching { builder.set(CaptureRequest.CONTROL_AWB_LOCK, true) }
+            val reg = lockedMeterRegion
+            if (reg != null && chars != null) {
+                val maxAf = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0
+                val maxAe = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0
+                if (maxAf > 0) runCatching { builder.set(CaptureRequest.CONTROL_AF_REGIONS, arrayOf(reg)) }
+                if (maxAe > 0) runCatching { builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(reg)) }
+            }
+        } else {
+            runCatching { builder.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE) }
+            runCatching { builder.set(CaptureRequest.CONTROL_AE_LOCK, false) }
+            runCatching { builder.set(CaptureRequest.CONTROL_AWB_LOCK, false) }
+        }
 
         // Enable Hardware OIS whenever available (essential for crisp telephoto shots!)
         if (oisSupported) {
@@ -1459,7 +2006,17 @@ class Camera2Controller(
         // Silent zero-flicker capture-time highlight protection:
         // Only runs on the single captured still frame when a bright sky/sunset was detected,
         // shortening shutter time cleanly (faster shutter = sharper!) without ever flickering preview!
+        // Keep CONTROL_AE_MODE_ON for telephoto/auxiliary JPEG stills so OEM HAL optical SAT switching
+        // and multi-frame telephoto MFNR stay 100% active instead of dropping into single-frame manual mode.
+        val isTeleOrAuxJpeg = isJpegStill && (
+            activeCameraId != primaryBackId ||
+                activePhysicalSubId != null ||
+                s.zoomRatio >= 1.56f ||
+                s.zoomRatio < 0.98f
+            )
         val useSilentShutterGuard = isStill &&
+            !isTeleOrAuxJpeg &&
+            !holdLock &&
             !s.manualExposure &&
             !isFlashActive &&
             s.flashMode == FlashMode.OFF &&
@@ -1538,7 +2095,9 @@ class Camera2Controller(
             }
 
             // On preview: ONLY apply user's own manual EV slider (ZERO auto-stepping flicker!).
-            val jpegHighlightBias = if (isJpegStill && !isFlashActive && abs(s.evCompensationStops) < 0.05f) -1 else 0
+            val jpegHighlightBias = if (isJpegStill && !isFlashActive && abs(s.evCompensationStops) < 0.05f) {
+                if (isTeleOrAuxJpeg && silentHighlightBiasEv <= -0.85f) -2 else -1
+            } else 0
             val evSteps = ((s.evCompensationStops / s.evStep.coerceAtLeast(0.05f)).roundToInt() + jpegHighlightBias)
                 .coerceIn(s.evRange.first, s.evRange.last)
             runCatching { builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION, evSteps) }
@@ -1711,7 +2270,13 @@ class Camera2Controller(
 
     private fun closeCameraInternal() {
         zoomRampGeneration++
+        openRequestGeneration++
         isOpening = false
+        aeAfLocked = false
+        lockedMeterRegion = null
+        if (_state.value.aeAfLocked) {
+            _state.value = _state.value.copy(aeAfLocked = false)
+        }
         awaitingPrecapture = false
         awaitingTorchMeter = false
         bgHandler.removeCallbacks(precaptureFallback)

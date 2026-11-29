@@ -111,7 +111,7 @@ object MotionPhotoMuxer {
         }
 
         val oem = detectDeviceOem()
-        val clampedDurationMs = videoDurationMs.coerceIn(400L, 4000L)
+        val clampedDurationMs = videoDurationMs.coerceIn(400L, 6500L)
         // Positive cover timestamp strictly within the video clip (official spec: microseconds)
         val ptsUs = (clampedDurationMs * 250L).coerceIn(150_000L, 600_000L)
         val (imgW, imgH) = readJpegDimensions(rawJpeg, jpegEnd)
@@ -522,17 +522,27 @@ object MotionPhotoMuxer {
                     append("\n    GCamera:MicroVideoPresentationTimestampUs=\"$presentationTimestampUs\"")
                 }
                 DeviceOem.VIVO -> {
+                    // Emit BOTH OriginOS VCamera attributes AND legacy GCamera:MicroVideo V1 offset tags
+                    // so older OriginOS 3/4 (iQOO/vivo) AND newer OriginOS 5/6 galleries + Xiaohongshu all decode cleanly!
+                    append("\n    GCamera:MicroVideo=\"1\"")
+                    append("\n    GCamera:MicroVideoVersion=\"1\"")
+                    append("\n    GCamera:MicroVideoOffset=\"$xmpItemLength\"")
+                    append("\n    GCamera:MicroVideoPresentationTimestampUs=\"$presentationTimestampUs\"")
                     append("\n    VCamera:VMotionPhotoVersion=\"1\"")
                     append("\n    VCamera:VMotionPhotoSource=\"1\"")
                     append("\n    VCamera:VMediaKitVersion=\"1.0.0.9\"")
+                }
+                DeviceOem.HONOR_HUAWEI -> {
+                    append("\n    GCamera:MicroVideo=\"1\"")
+                    append("\n    GCamera:MicroVideoVersion=\"1\"")
+                    append("\n    GCamera:MicroVideoOffset=\"$xmpItemLength\"")
+                    append("\n    GCamera:MicroVideoPresentationTimestampUs=\"$presentationTimestampUs\"")
                 }
                 else -> Unit
             }
         }
 
         val primaryItemXml = when {
-            oem == DeviceOem.VIVO ->
-                """<Container:Item Item:Semantic="Primary" Item:Mime="image/jpeg"/>"""
             primaryPaddingBytes > 0 ->
                 """<Container:Item Item:Mime="image/jpeg" Item:Semantic="Primary" Item:Length="0" Item:Padding="$primaryPaddingBytes"/>"""
             else ->

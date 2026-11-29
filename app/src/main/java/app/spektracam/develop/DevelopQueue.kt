@@ -104,6 +104,7 @@ class DevelopQueue(
         wasFlashFired: Boolean = false,
         originalPreviewPath: String? = null,
         motionVideoPath: String? = null,
+        motionDurationMs: Long = 0L,
         awaitingMotionVideo: Boolean = false
     ): DevelopJob {
         val frameNum = _frameCounter.value
@@ -132,6 +133,7 @@ class DevelopQueue(
             originalPreviewPath = originalPreviewPath,
             digitalZoomCrop = digitalZoomCrop.coerceIn(1.0f, 3.8f),
             motionVideoPath = motionVideoPath,
+            videoDurationMs = motionDurationMs.coerceAtLeast(0L),
             captureUserEv = captureUserEv,
             captureAutoBiasEv = captureAutoBiasEv,
             wasFlashFired = wasFlashFired,
@@ -397,9 +399,17 @@ class DevelopQueue(
     }
 
     fun deleteJob(jobId: String) {
-        pendingMotionClips.remove(jobId)?.complete(null)
-        val job = _jobs.value.firstOrNull { it.id == jobId } ?: return
-        val remaining = _jobs.value.filterNot { it.id == jobId }
+        deleteJobs(listOf(jobId))
+    }
+
+    fun deleteJobs(jobIds: Collection<String>): Int {
+        val idSet = jobIds.toSet()
+        if (idSet.isEmpty()) return 0
+        idSet.forEach { pendingMotionClips.remove(it)?.complete(null) }
+        val current = _jobs.value
+        val toDelete = current.filter { it.id in idSet }
+        if (toDelete.isEmpty()) return 0
+        val remaining = current.filterNot { it.id in idSet }
         val referencedPaths = buildSet {
             remaining.forEach { other ->
                 add(other.sourcePath)
@@ -409,31 +419,69 @@ class DevelopQueue(
                 other.motionVideoPath?.let { add(it) }
             }
         }
-        if (job.sourcePath !in referencedPaths) {
-            try { File(job.sourcePath).delete() } catch (_: Throwable) {}
-        }
-        job.secondSourcePath?.let { p2 ->
-            if (p2 !in referencedPaths) {
-                try { File(p2).delete() } catch (_: Throwable) {}
+        toDelete.forEach { job ->
+            if (job.sourcePath !in referencedPaths) {
+                try { File(job.sourcePath).delete() } catch (_: Throwable) {}
             }
-        }
-        job.outputPath?.let { out ->
-            if (out !in referencedPaths) {
-                try { File(out).delete() } catch (_: Throwable) {}
+            job.secondSourcePath?.let { p2 ->
+                if (p2 !in referencedPaths) {
+                    try { File(p2).delete() } catch (_: Throwable) {}
+                }
             }
-        }
-        job.originalPreviewPath?.let { orig ->
-            if (orig !in referencedPaths) {
-                try { File(orig).delete() } catch (_: Throwable) {}
+            job.outputPath?.let { out ->
+                if (out !in referencedPaths) {
+                    try { File(out).delete() } catch (_: Throwable) {}
+                }
             }
-        }
-        job.motionVideoPath?.let { mv ->
-            if (mv !in referencedPaths) {
-                try { File(mv).delete() } catch (_: Throwable) {}
+            job.originalPreviewPath?.let { orig ->
+                if (orig !in referencedPaths) {
+                    try { File(orig).delete() } catch (_: Throwable) {}
+                }
+            }
+            job.motionVideoPath?.let { mv ->
+                if (mv !in referencedPaths) {
+                    try { File(mv).delete() } catch (_: Throwable) {}
+                }
             }
         }
         _jobs.value = remaining
         saveIndex()
+        return toDelete.size
+    }
+
+    fun exportJobToSystemGallery(jobId: String): Boolean {
+        val job = _jobs.value.firstOrNull { it.id == jobId } ?: return false
+        if (job.status != DevelopStatus.DONE) return false
+        val outPath = job.outputPath ?: return false
+        val outFile = File(outPath)
+        if (!outFile.isFile) return false
+        val uri = if (job.isVideo) {
+            saveVideoToMediaStore(outFile, job.stockName, job.frameNumber)
+        } else {
+            saveToMediaStore(
+                jpegFile = outFile,
+                stockName = job.stockName,
+                frameNum = job.frameNumber,
+                isLivePhoto = !job.motionVideoPath.isNullOrBlank()
+            )
+        } ?: return false
+        val latest = _jobs.value.firstOrNull { it.id == jobId } ?: return true
+        replaceJob(latest.copy(mediaStoreUri = uri))
+        return true
+    }
+
+    private fun parseExifFallbackFromSummary(summary: String): Map<String, String> {
+        if (summary.isBlank()) return emptyMap()
+        val map = mutableMapOf<String, String>()
+        val focalRegex = Regex("^(\\d+(?:\\.\\d+)?)mm$", RegexOption.IGNORE_CASE)
+        val shutterRegex = Regex("^(?:1/\\d+|\\d+(?:\\.\\d+)?)s?$", RegexOption.IGNORE_CASE)
+        summary.split("·").map { it.trim() }.filter { it.isNotEmpty() }.forEach { tok ->
+            focalRegex.matchEntire(tok)?.let { map["framelineMm"] = it.groupValues[1] }
+            if (tok.startsWith("f/", ignoreCase = true)) map["aperture"] = tok
+            if (tok.startsWith("ISO ", ignoreCase = true)) map["iso"] = tok.substring(4).trim()
+            if (shutterRegex.matches(tok)) map["shutter"] = tok
+        }
+        return map
     }
 
     private suspend fun processJob(item: WorkItem) {
@@ -498,6 +546,7 @@ class DevelopQueue(
                 developSkipGateCrop = false
             }
 
+            val resolvedExifMap = if (item.exifMap.isNotEmpty()) item.exifMap else parseExifFallbackFromSummary(job.exifSummary)
             var success = engineManager.developPhotoFile(
                 sourceFile = developInputFile,
                 isRaw = developIsRaw,
@@ -505,7 +554,7 @@ class DevelopQueue(
                 recipe = job.recipe,
                 stock = stock,
                 frameNumber = job.frameNumber,
-                exifSummary = item.exifMap,
+                exifSummary = resolvedExifMap,
                 digitalZoomCrop = developZoomCrop,
                 captureUserEv = job.captureUserEv,
                 captureAutoBiasEv = job.captureAutoBiasEv,
@@ -536,6 +585,8 @@ class DevelopQueue(
                             rebateStyle = job.recipe.activeRebateStyle,
                             whiteBorderEnabled = job.recipe.whiteBorderEnabled,
                             whiteBorderExifEnabled = job.recipe.whiteBorderExifEnabled,
+                            whiteBorderSignature = job.recipe.whiteBorderSignature,
+                            whiteBorderExifMask = job.recipe.whiteBorderExifMask,
                             exifCaption = job.exifSummary,
                             dateStampStyle = job.recipe.dateStampStyle,
                             stockLabel = stock.name,
@@ -801,6 +852,8 @@ class DevelopQueue(
                         put("rebateStyle", j.recipe.rebateStyle.name)
                         put("whiteBorderEnabled", j.recipe.whiteBorderEnabled)
                         put("whiteBorderExifEnabled", j.recipe.whiteBorderExifEnabled)
+                        put("whiteBorderSignature", j.recipe.whiteBorderSignature)
+                        put("whiteBorderExifMask", j.recipe.whiteBorderExifMask)
                         put("dateStampStyle", j.recipe.dateStampStyle.name)
                         put("captureMode", j.recipe.captureMode.name)
                         put("smartExposureEnabled", j.recipe.smartExposureEnabled)
@@ -848,6 +901,8 @@ class DevelopQueue(
                     }.getOrDefault(app.spektracam.model.FilmRebateStyle.OFF),
                     whiteBorderEnabled = r.optBoolean("whiteBorderEnabled", false),
                     whiteBorderExifEnabled = r.optBoolean("whiteBorderExifEnabled", false),
+                    whiteBorderSignature = r.optString("whiteBorderSignature", ""),
+                    whiteBorderExifMask = r.optInt("whiteBorderExifMask", FilmRecipe.EXIF_PLATE_DEFAULT),
                     dateStampStyle = runCatching { DateStampStyle.valueOf(r.optString("dateStampStyle")) }.getOrDefault(DateStampStyle.OFF),
                     captureMode = runCatching { CapturePipelineMode.valueOf(r.optString("captureMode")) }.getOrDefault(CapturePipelineMode.SPECTRAL_RAW),
                     smartExposureEnabled = r.optBoolean("smartExposureEnabled", false),

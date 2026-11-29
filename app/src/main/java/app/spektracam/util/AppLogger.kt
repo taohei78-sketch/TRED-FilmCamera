@@ -251,7 +251,7 @@ object AppLogger {
         }
 
         val nativeCrashFile = File(context.filesDir, "native-crash.txt")
-        if (nativeCrashFile.isFile) {
+        if (nativeCrashFile.isFile && nativeCrashFile.length() > 0L) {
             val head = runCatching { nativeCrashFile.readText().lines().take(3).joinToString(" | ") }.getOrDefault("")
             findings.add(
                 DiagnosticFinding(

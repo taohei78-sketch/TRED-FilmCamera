@@ -26,9 +26,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -62,6 +65,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.ExpandLess
@@ -69,7 +73,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Style
@@ -79,7 +82,10 @@ import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -106,6 +112,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -136,6 +143,8 @@ import app.spektracam.ui.theme.CamColors
 import app.spektracam.util.DownloadMirrorInfo
 import app.spektracam.util.UpdateCheckState
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.roundToInt
 
 /**
@@ -1126,13 +1135,21 @@ fun DoubleExposureMixBar(
 }
 
 /**
- * Dynamic Collapsible Millimeter Focal Length Bar with integrated Rangefinder Bright-Line Frameline dial.
+ * Ultra-Clean Leica-Inspired Focal Length Bar + Silky Scroll-Wheel Millimeter Ruler (v2.9.0):
+ * - Decluttered default capsule: ONLY crisp focal lengths (14mm..200mm) with generous breathing room
+ *   and subtle Kodak-Gold optical dots beneath real physical lenses (frameline lives cleanly in Settings!).
+ * - Separate right-hand dial icon button (or re-tapping/long-pressing a pill) smoothly switches into
+ *   the true Leica/iOS Scroll-Wheel Ruler with centered golden needle, moving millimeter tape,
+ *   magnetic snap on optical stops, and zero-stutter deferred sensor switching!
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MillimeterFocalBar(
     lenses: List<CameraLensOption>,
     activeLensId: String,
     onSelectLens: (CameraLensOption) -> Unit,
+    activeFocalEqMm: Int = 24,
+    onSelectContinuousMm: ((Int, Boolean) -> Unit)? = null,
     framelineEnabled: Boolean = false,
     framelineFocalMm: Int = 40,
     baseWideMm: Int = 24,
@@ -1141,6 +1158,7 @@ fun MillimeterFocalBar(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
+    var rulerMode by remember { mutableStateOf(false) }
 
     if (framelineEnabled && onSetFramelineFocalMm != null) {
         val quickStops = remember(baseWideMm) {
@@ -1175,7 +1193,7 @@ fun MillimeterFocalBar(
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Icon(Icons.Default.CropFree, contentDescription = "关闭亮线框", tint = Color.Black, modifier = Modifier.size(12.dp))
-                        Text("线框", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        Text("退出线框", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 quickStops.forEach { mm ->
@@ -1252,103 +1270,402 @@ fun MillimeterFocalBar(
     }
 
     if (lenses.isEmpty()) return
-    val baseLenses = remember(lenses) { lenses.take(3) }
-    val extraLenses = remember(lenses) { if (lenses.size > 3) lenses.drop(3) else emptyList() }
-    var expanded by remember(activeLensId) {
-        mutableStateOf(extraLenses.any { it.id == activeLensId })
+
+    val canUseRuler = onSelectContinuousMm != null && lenses.size >= 2
+
+    if (rulerMode && canUseRuler) {
+        ContinuousFocalRulerBar(
+            lenses = lenses,
+            currentMm = activeFocalEqMm,
+            onSelectContinuousMm = onSelectContinuousMm!!,
+            onExitRuler = { rulerMode = false },
+            modifier = modifier
+        )
+        return
     }
 
+    // Clean Airy Focal Row:
+    // - Left/Center: uncluttered horizontally scrollable millimeter pills (long-press any focal pill to open Leica scroll-wheel ruler!)
+    // - Right: dedicated Rangefinder Bright-Line Frameline ("[框]") toggle cleanly spaced outside the pill capsule!
     Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xE6141416))
-            .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 5.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        verticalAlignment = Alignment.CenterVertically
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center
     ) {
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xE6141416))
+                .border(0.6.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(999.dp))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            lenses.forEach { lens ->
+                val isSelected = lens.id == activeLensId && abs(lens.focalEqMm - activeFocalEqMm) <= 1
+                FocalPill(
+                    lens = lens,
+                    selected = isSelected,
+                    onClick = { onSelectLens(lens) },
+                    onLongClick = if (canUseRuler) {
+                        {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            rulerMode = true
+                        }
+                    } else null
+                )
+            }
+        }
+
         if (onToggleFrameline != null) {
+            Spacer(Modifier.width(8.dp))
             Row(
                 modifier = Modifier
+                    .height(36.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color.White.copy(alpha = 0.10f))
+                    .background(Color(0xE6141416))
+                    .border(0.6.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(999.dp))
                     .clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onToggleFrameline()
                     }
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                    .padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Icon(Icons.Default.CropFree, contentDescription = "旁轴亮线框", tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(13.dp))
-                Text("框", color = Color.White.copy(alpha = 0.9f), fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-
-        baseLenses.forEach { lens ->
-            FocalPill(lens = lens, selected = lens.id == activeLensId, onClick = { onSelectLens(lens) })
-        }
-
-        if (extraLenses.isNotEmpty()) {
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandHorizontally() + fadeIn(),
-                exit = shrinkHorizontally() + fadeOut()
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    extraLenses.forEach { lens ->
-                        FocalPill(lens = lens, selected = lens.id == activeLensId, onClick = { onSelectLens(lens) })
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = if (expanded) 0.16f else 0.10f))
-                    .clickable { expanded = !expanded },
-                contentAlignment = Alignment.Center
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Icon(
-                    imageVector = if (expanded) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = if (expanded) "收起长焦" else "展开更多焦段",
-                    tint = Color.White.copy(alpha = 0.9f),
-                    modifier = Modifier.size(18.dp)
+                    imageVector = Icons.Default.CropFree,
+                    contentDescription = "焦段取景框",
+                    tint = Color.White.copy(alpha = 0.90f),
+                    modifier = Modifier.size(13.5.dp)
+                )
+                Text(
+                    text = "框",
+                    color = Color.White.copy(alpha = 0.90f),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }
     }
 }
 
+/**
+ * True Leica / iPhone Pro Style Moving Scroll-Wheel Millimeter Focal Dial (v2.9.0):
+ * - Fixed dead-center Kodak-Gold pointer needle; dragging the ruler tape LEFT rolls focal length UP
+ *   (14mm -> 24mm -> 50mm -> 200mm), dragging RIGHT rolls DOWN (natural camera barrel muscle memory!).
+ * - Engraved millimeter numbers travel smoothly across the tape with glowing Kodak-Gold tall ticks
+ *   at every real physical optical lens and soft edge-vignette masking on left & right ends.
+ * - Zero-stutter mid-drag zooming: never tears down CameraDevice/CaptureSession while moving;
+ *   applies subtle magnetic snap (+/-1.6mm) on optical stops when finger lifts and commits ONCE!
+ */
+@Composable
+private fun ContinuousFocalRulerBar(
+    lenses: List<CameraLensOption>,
+    currentMm: Int,
+    onSelectContinuousMm: (Int, Boolean) -> Unit,
+    onExitRuler: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val minMm = remember(lenses) { (lenses.minOfOrNull { it.focalEqMm } ?: 14).coerceAtLeast(12) }
+    val maxMm = remember(lenses) { (lenses.maxOfOrNull { it.focalEqMm } ?: 200).coerceAtLeast(minMm + 12) }
+    val opticalMms = remember(lenses) {
+        lenses.filter { it.isOpticalNative }.map { it.focalEqMm }.distinct().sorted()
+    }
+    val labeledMms = remember(minMm, maxMm, opticalMms) {
+        (listOf(14, 24, 28, 35, 50, 75, 85, 135, 200) + opticalMms)
+            .distinct()
+            .filter { it in minMm..maxMm }
+            .sorted()
+    }
+
+    val lnMin = remember(minMm) { ln(minMm.toDouble()) }
+    val lnMax = remember(maxMm) { ln(maxMm.toDouble()) }
+    val pxPerLnUnit = with(density) { 210.dp.toPx() }
+
+    var wheelFloatMm by remember { mutableFloatStateOf(currentMm.coerceIn(minMm, maxMm).toFloat()) }
+    var lastEmittedMm by remember { mutableIntStateOf(currentMm.coerceIn(minMm, maxMm)) }
+    var isDragging by remember { mutableStateOf(false) }
+    val onSelectRef = rememberUpdatedState(onSelectContinuousMm)
+
+    LaunchedEffect(currentMm, isDragging) {
+        if (!isDragging) {
+            val clamped = currentMm.coerceIn(minMm, maxMm)
+            if (abs(clamped - lastEmittedMm) >= 2) {
+                wheelFloatMm = clamped.toFloat()
+                lastEmittedMm = clamped
+            }
+        }
+    }
+
+    val labelPaint = remember(density) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = android.graphics.Paint.Align.CENTER
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+            textSize = with(density) { 9.sp.toPx() }
+        }
+    }
+
+    val shownMm = wheelFloatMm.roundToInt().coerceIn(minMm, maxMm)
+    val onOpticalStop = opticalMms.any { abs(it - shownMm) <= 1 }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xEE111114))
+            .border(0.7.dp, Color.White.copy(alpha = 0.13f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        // Left compact return-to-pills button
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(Color(0xFF1F1F26))
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onExitRuler()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "返回档位",
+                tint = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(15.dp)
+            )
+        }
+
+        // Moving Leica Barrel Scroll-Wheel Track
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxSize()
+                .clip(RoundedCornerShape(10.dp))
+                .pointerInput(minMm, maxMm, pxPerLnUnit) {
+                    detectTapGestures { offset ->
+                        val centerX = size.width * 0.5f
+                        val curLn = ln(wheelFloatMm.toDouble().coerceAtLeast(1.0))
+                        val nextLn = (curLn + ((offset.x - centerX) / pxPerLnUnit)).coerceIn(lnMin, lnMax)
+                        val rawMm = exp(nextLn).toFloat()
+                        val snapped = opticalMms.firstOrNull { abs(it - rawMm) <= 2.2f }
+                            ?: labeledMms.firstOrNull { abs(it - rawMm) <= 1.6f }
+                            ?: rawMm.roundToInt()
+                        val target = snapped.coerceIn(minMm, maxMm)
+                        wheelFloatMm = target.toFloat()
+                        lastEmittedMm = target
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelectRef.value(target, true)
+                    }
+                }
+                .pointerInput(minMm, maxMm, pxPerLnUnit) {
+                    detectHorizontalDragGestures(
+                        onDragStart = { isDragging = true },
+                        onDragEnd = {
+                            isDragging = false
+                            val snapped = opticalMms.firstOrNull { abs(it - wheelFloatMm) <= 1.6f }
+                                ?: wheelFloatMm.roundToInt()
+                            val finalMm = snapped.coerceIn(minMm, maxMm)
+                            wheelFloatMm = finalMm.toFloat()
+                            lastEmittedMm = finalMm
+                            if (opticalMms.contains(finalMm)) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onSelectRef.value(finalMm, true)
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            val finalMm = wheelFloatMm.roundToInt().coerceIn(minMm, maxMm)
+                            lastEmittedMm = finalMm
+                            onSelectRef.value(finalMm, true)
+                        }
+                    ) { change, dragAmount ->
+                        change.consume()
+                        val curLn = ln(wheelFloatMm.toDouble().coerceAtLeast(1.0))
+                        val nextLn = (curLn - (dragAmount / pxPerLnUnit)).coerceIn(lnMin, lnMax)
+                        val rawMm = exp(nextLn).toFloat().coerceIn(minMm.toFloat(), maxMm.toFloat())
+                        wheelFloatMm = rawMm
+                        val rounded = rawMm.roundToInt().coerceIn(minMm, maxMm)
+                        if (rounded != lastEmittedMm) {
+                            val hitOptical = opticalMms.any { it == rounded }
+                            if (hitOptical || rounded % 10 == 0) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            lastEmittedMm = rounded
+                            onSelectRef.value(rounded, false)
+                        }
+                    }
+                }
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val cx = w * 0.5f
+                val bottomY = h - 6.dp.toPx()
+                val curLn = ln(wheelFloatMm.toDouble().coerceAtLeast(1.0))
+
+                val tickStepLn = ln(2.0) / 14.0
+                val firstIdx = kotlin.math.floor(lnMin / tickStepLn).toInt()
+                val lastIdx = kotlin.math.ceil(lnMax / tickStepLn).toInt()
+                for (idx in firstIdx..lastIdx) {
+                    val tLn = idx * tickStepLn
+                    if (tLn < lnMin - 0.001 || tLn > lnMax + 0.001) continue
+                    val x = cx + ((tLn - curLn) * pxPerLnUnit).toFloat()
+                    if (x < -12f || x > w + 12f) continue
+                    val distFrac = (abs(x - cx) / (w * 0.5f)).coerceIn(0f, 1f)
+                    val fadeAlpha = (1f - distFrac * distFrac * 0.85f).coerceIn(0.10f, 1f)
+                    val isMajor = idx % 7 == 0
+                    val tickH = if (isMajor) 13.dp.toPx() else 7.dp.toPx()
+                    drawLine(
+                        color = Color.White.copy(alpha = (if (isMajor) 0.42f else 0.18f) * fadeAlpha),
+                        start = Offset(x, bottomY - tickH),
+                        end = Offset(x, bottomY),
+                        strokeWidth = if (isMajor) 1.1.dp.toPx() else 0.85.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                for (markMm in labeledMms) {
+                    val mLn = ln(markMm.toDouble())
+                    val x = cx + ((mLn - curLn) * pxPerLnUnit).toFloat()
+                    if (x < -24f || x > w + 24f) continue
+                    val distFrac = (abs(x - cx) / (w * 0.5f)).coerceIn(0f, 1f)
+                    val fadeAlpha = (1f - distFrac * distFrac * 0.90f).coerceIn(0.08f, 1f)
+                    val isOpt = markMm in opticalMms
+
+                    val tickH = if (isOpt) 19.dp.toPx() else 14.dp.toPx()
+                    drawLine(
+                        color = if (isOpt) Color(0xFFE8B84B).copy(alpha = fadeAlpha)
+                        else Color.White.copy(alpha = 0.55f * fadeAlpha),
+                        start = Offset(x, bottomY - tickH),
+                        end = Offset(x, bottomY + 0.5.dp.toPx()),
+                        strokeWidth = if (isOpt) 2.0.dp.toPx() else 1.2.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    labelPaint.color = if (isOpt) {
+                        android.graphics.Color.argb((fadeAlpha * 245).toInt(), 232, 184, 75)
+                    } else {
+                        android.graphics.Color.argb((fadeAlpha * 185).toInt(), 230, 230, 236)
+                    }
+                    drawContext.canvas.nativeCanvas.drawText(
+                        markMm.toString(),
+                        x,
+                        bottomY - tickH - 5.dp.toPx(),
+                        labelPaint
+                    )
+                }
+
+                val fadeW = (w * 0.14f).coerceAtLeast(18.dp.toPx())
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color(0xEE111114), Color.Transparent),
+                        startX = 0f,
+                        endX = fadeW
+                    ),
+                    topLeft = Offset.Zero,
+                    size = Size(fadeW, h)
+                )
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(Color.Transparent, Color(0xEE111114)),
+                        startX = w - fadeW,
+                        endX = w
+                    ),
+                    topLeft = Offset(w - fadeW, 0f),
+                    size = Size(fadeW, h)
+                )
+
+                val needleColor = if (onOpticalStop) Color(0xFFE8B84B) else Color.White
+                drawLine(
+                    color = needleColor,
+                    start = Offset(cx, 5.dp.toPx()),
+                    end = Offset(cx, h - 3.dp.toPx()),
+                    strokeWidth = 2.2.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawCircle(
+                    color = needleColor,
+                    radius = 2.8.dp.toPx(),
+                    center = Offset(cx, 5.dp.toPx())
+                )
+            }
+        }
+
+        // Crisp live focal badge (Kodak Gold when resting on native optical stop!)
+        Box(
+            modifier = Modifier
+                .width(52.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(if (onOpticalStop) Color(0xFFE8B84B) else Color(0xFF1E1E24))
+                .padding(vertical = 6.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "${shownMm}mm",
+                color = if (onOpticalStop) Color.Black else Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FocalPill(
     lens: CameraLensOption,
     selected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null
 ) {
-    val bg by animateColorAsState(if (selected) Color.White else Color.Transparent, label = "mmBg")
-    val fg by animateColorAsState(if (selected) Color.Black else Color.White.copy(alpha = 0.78f), label = "mmFg")
-    Box(
+    val bg by animateColorAsState(if (selected) Color(0xFFF5F5F7) else Color.Transparent, label = "mmBg")
+    val fg by animateColorAsState(
+        targetValue = when {
+            selected -> Color.Black
+            lens.isOpticalNative -> Color(0xFFF6E3B0)
+            else -> Color.White.copy(alpha = 0.78f)
+        },
+        label = "mmFg"
+    )
+    Column(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 5.dp),
-        contentAlignment = Alignment.Center
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .padding(horizontal = 11.dp, vertical = 4.5.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         Text(
             text = "${lens.focalEqMm}mm",
             color = fg,
             fontSize = 11.5.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontWeight = if (selected || lens.isOpticalNative) FontWeight.Bold else FontWeight.Medium,
             fontFamily = FontFamily.Monospace,
             maxLines = 1
         )
+        if (lens.isOpticalNative) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(3.5.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) Color(0xFFB37A14) else Color(0xFFE8B84B))
+            )
+        }
     }
 }
 
@@ -1662,6 +1979,7 @@ fun QuickSettingsSheet(
     doubleExposureEnabled: Boolean,
     histogramEnabled: Boolean,
     horizonLevelEnabled: Boolean = false,
+    splitCompareEnabled: Boolean = false,
     shutterTimer: ShutterTimerOption = ShutterTimerOption.OFF,
     shutterSoundProfile: ShutterSoundProfile,
     videoResolution: VideoResolution,
@@ -1675,10 +1993,13 @@ fun QuickSettingsSheet(
     onToggleSmartExposure: () -> Unit,
     onToggleWhiteBorder: () -> Unit,
     onToggleWhiteBorderExif: () -> Unit = {},
+    onSetWhiteBorderSignature: (String) -> Unit = {},
+    onToggleWhiteBorderExifField: (Int) -> Unit = {},
     onToggleFrameline: () -> Unit,
     onToggleDoubleExposure: () -> Unit,
     onToggleHistogram: () -> Unit,
     onToggleHorizonLevel: () -> Unit = {},
+    onToggleSplitCompare: () -> Unit = {},
     onSelectShutterTimer: (ShutterTimerOption) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
     onOpenDoubleExposureStudio: () -> Unit,
@@ -1692,6 +2013,7 @@ fun QuickSettingsSheet(
     onCycleDateStamp: () -> Unit,
     onOpenRecipe: () -> Unit,
     onOpenGuide: () -> Unit,
+    onOpenChangelog: () -> Unit = {},
     onOpenLogs: () -> Unit,
     onOpenLicenses: () -> Unit,
     onDismiss: () -> Unit
@@ -1784,6 +2106,13 @@ fun QuickSettingsSheet(
                     onCheckedChange = { onToggleHorizonLevel() }
                 )
                 SettingsHairline()
+                SettingsSwitchRow(
+                    title = "半屏实时分屏对比",
+                    subtitle = "左原图 / 右胶片实时预览，可拖拽中间滑杆对比色彩差异",
+                    checked = splitCompareEnabled,
+                    onCheckedChange = { onToggleSplitCompare() }
+                )
+                SettingsHairline()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1864,10 +2193,22 @@ fun QuickSettingsSheet(
                         SettingsHairline()
                         SettingsSwitchRow(
                             title = "白框底部 EXIF 胶片铭牌",
-                            subtitle = "底部极细字体印制 TRED · 胶卷名与焦段/快门/ISO",
+                            subtitle = "底部极细字体印制自定义署名、胶卷名与拍摄参数",
                             checked = recipe.whiteBorderExifEnabled,
                             onCheckedChange = { onToggleWhiteBorderExif() }
                         )
+                        AnimatedVisibility(
+                            visible = recipe.whiteBorderExifEnabled,
+                            enter = expandVertically(tween(180)) + fadeIn(),
+                            exit = shrinkVertically(tween(150)) + fadeOut()
+                        ) {
+                            WhiteBorderExifCustomizationPanel(
+                                signature = recipe.whiteBorderSignature,
+                                exifMask = recipe.whiteBorderExifMask,
+                                onSignatureChange = onSetWhiteBorderSignature,
+                                onToggleField = onToggleWhiteBorderExifField
+                            )
+                        }
                     }
                 }
                 SettingsHairline()
@@ -2194,6 +2535,17 @@ fun QuickSettingsSheet(
                         )
                     }
                 }
+
+                SettingsHairline()
+
+                SettingsNavRow(
+                    title = "版本更新日志",
+                    trailingValue = "v${BuildConfig.VERSION_NAME} 新内容",
+                    onClick = {
+                        onDismiss()
+                        onOpenChangelog()
+                    }
+                )
 
                 SettingsHairline()
 
@@ -2568,7 +2920,7 @@ private fun UpdateChannelCard(
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Icon(
-                imageVector = if (highlight) Icons.Default.CloudDownload else Icons.Default.OpenInNew,
+                imageVector = if (highlight) Icons.Default.CloudDownload else Icons.AutoMirrored.Filled.OpenInNew,
                 contentDescription = null,
                 tint = if (highlight) Color(0xFFE8B84B) else Color(0xFFB4B4BE),
                 modifier = Modifier.size(18.dp)
@@ -2650,6 +3002,162 @@ private fun copyAndOpenQqGroup(context: Context, groupNumber: String) {
         if (opened) "已复制群号 $groupNumber 并打开 QQ" else "已复制 QQ 群号 $groupNumber，打开 QQ 搜索即可加入",
         Toast.LENGTH_SHORT
     ).show()
+}
+
+@Composable
+private fun WhiteBorderExifCustomizationPanel(
+    signature: String,
+    exifMask: Int,
+    onSignatureChange: (String) -> Unit,
+    onToggleField: (Int) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    var draftSig by remember(signature) { mutableStateOf(signature) }
+    val showStock = (exifMask and FilmRecipe.EXIF_PLATE_STOCK) != 0
+    val previewLine1 = when {
+        draftSig.trim().isNotEmpty() && showStock -> "${draftSig.trim()}  ·  PORTRA 400"
+        draftSig.trim().isNotEmpty() -> draftSig.trim()
+        showStock -> "TRED  ·  PORTRA 400"
+        else -> "TRED"
+    }
+    val previewParts = buildList {
+        if ((exifMask and FilmRecipe.EXIF_PLATE_FOCAL) != 0) add("35mm")
+        if ((exifMask and FilmRecipe.EXIF_PLATE_EXPOSURE) != 0) {
+            add("f/1.8")
+            add("1/125s")
+            add("ISO 400")
+        }
+        if ((exifMask and FilmRecipe.EXIF_PLATE_DATE) != 0) add("2026.11.29")
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF101013))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        // Live mini white-border nameplate preview card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFFF8F8FA))
+                .padding(horizontal = 10.dp, vertical = 9.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = previewLine1,
+                color = Color(0xFF18181C),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace,
+                letterSpacing = 1.2.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (previewParts.isNotEmpty()) {
+                Text(
+                    text = previewParts.joinToString("  ·  "),
+                    color = Color(0xFF7A7A82),
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                    letterSpacing = 0.6.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+
+        // Custom Photographer Signature input
+        OutlinedTextField(
+            value = draftSig,
+            onValueChange = { raw ->
+                val clean = raw.replace('\n', ' ').take(28)
+                draftSig = clean
+                onSignatureChange(clean)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("自定义摄影师署名（留空默认 TRED）", fontSize = 11.sp) },
+            placeholder = { Text("例如 TRED · 摄影师名 / Shot by ...", fontSize = 11.5.sp, color = Color(0xFF5A5A64)) },
+            trailingIcon = {
+                if (draftSig.isNotEmpty()) {
+                    IconButton(onClick = {
+                        draftSig = ""
+                        onSignatureChange("")
+                    }) {
+                        Icon(Icons.Default.Close, contentDescription = "清除署名", tint = Color(0xFF8C8C96), modifier = Modifier.size(16.dp))
+                    }
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color(0xFFF2F2F5),
+                unfocusedTextColor = Color(0xFFE6E6EC),
+                focusedBorderColor = Color(0xFFE8B84B),
+                unfocusedBorderColor = Color(0xFF2B2B33),
+                focusedLabelColor = Color(0xFFE8B84B),
+                unfocusedLabelColor = Color(0xFF8C8C96),
+                cursorColor = Color(0xFFE8B84B),
+                focusedContainerColor = Color(0xFF16161B),
+                unfocusedContainerColor = Color(0xFF16161B)
+            ),
+            textStyle = androidx.compose.ui.text.TextStyle(
+                fontSize = 12.5.sp,
+                fontFamily = FontFamily.Monospace
+            ),
+            shape = RoundedCornerShape(10.dp)
+        )
+
+        // Selectable EXIF field chips
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(
+                text = "勾选铭牌显示项",
+                color = Color(0xFF868690),
+                fontSize = 10.5.sp
+            )
+            val fields = listOf(
+                FilmRecipe.EXIF_PLATE_STOCK to "胶卷名",
+                FilmRecipe.EXIF_PLATE_FOCAL to "焦段",
+                FilmRecipe.EXIF_PLATE_EXPOSURE to "曝光参数",
+                FilmRecipe.EXIF_PLATE_DATE to "拍摄日期"
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                fields.forEach { (bit, label) ->
+                    val on = (exifMask and bit) != 0
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (on) Color(0xFFE8B84B) else Color(0xFF1C1C22))
+                            .border(
+                                0.6.dp,
+                                if (on) Color(0xFFE8B84B) else Color(0xFF2B2B33),
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onToggleField(bit)
+                            }
+                            .padding(vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (on) Color.Black else Color(0xFFAEAEB8),
+                            fontSize = 10.5.sp,
+                            fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable

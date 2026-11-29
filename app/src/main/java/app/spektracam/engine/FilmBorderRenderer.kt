@@ -12,6 +12,7 @@ import android.graphics.Typeface
 import app.spektracam.model.DateStampStyle
 import app.spektracam.model.FilmGate
 import app.spektracam.model.FilmRebateStyle
+import app.spektracam.model.FilmRecipe
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -47,6 +48,8 @@ object FilmBorderRenderer {
         rebateStyle: FilmRebateStyle = if (rebateEnabled) FilmRebateStyle.KODAK_35MM else FilmRebateStyle.OFF,
         whiteBorderEnabled: Boolean = false,
         whiteBorderExifEnabled: Boolean = false,
+        whiteBorderSignature: String = "",
+        whiteBorderExifMask: Int = FilmRecipe.EXIF_PLATE_DEFAULT,
         exifCaption: String = "",
         dateStampStyle: DateStampStyle,
         stockLabel: String,
@@ -207,6 +210,8 @@ object FilmBorderRenderer {
             rebateStyle = rebateStyle,
             whiteBorderEnabled = whiteBorderEnabled,
             whiteBorderExifEnabled = whiteBorderExifEnabled,
+            whiteBorderSignature = whiteBorderSignature,
+            whiteBorderExifMask = whiteBorderExifMask,
             exifCaption = exifCaption,
             dateStampStyle = dateStampStyle,
             stockLabel = stockLabel,
@@ -257,6 +262,8 @@ object FilmBorderRenderer {
         rebateStyle: FilmRebateStyle = if (rebateEnabled) FilmRebateStyle.KODAK_35MM else FilmRebateStyle.OFF,
         whiteBorderEnabled: Boolean = false,
         whiteBorderExifEnabled: Boolean = false,
+        whiteBorderSignature: String = "",
+        whiteBorderExifMask: Int = FilmRecipe.EXIF_PLATE_DEFAULT,
         exifCaption: String = "",
         dateStampStyle: DateStampStyle,
         stockLabel: String,
@@ -276,7 +283,9 @@ object FilmBorderRenderer {
                 source = base,
                 includeExifPlate = whiteBorderExifEnabled,
                 stockLabel = stockLabel,
-                exifCaption = exifCaption
+                exifCaption = exifCaption,
+                signature = whiteBorderSignature,
+                exifMask = whiteBorderExifMask
             )
             if (framed !== base) base.recycle()
             return framed
@@ -336,7 +345,9 @@ object FilmBorderRenderer {
         source: Bitmap,
         includeExifPlate: Boolean = false,
         stockLabel: String = "",
-        exifCaption: String = ""
+        exifCaption: String = "",
+        signature: String = "",
+        exifMask: Int = FilmRecipe.EXIF_PLATE_DEFAULT
     ): Bitmap {
         val w = source.width
         val h = source.height
@@ -412,33 +423,83 @@ object FilmBorderRenderer {
             val footerH = (canvasH - imgBottom).coerceAtLeast(60f)
             val cx = canvasW * 0.5f
             val baseSize = (min(canvasW, canvasH) * 0.022f).coerceIn(20f, 58f)
+            val maxTextW = canvasW * 0.88f
+
+            val cleanSig = signature.trim().take(28)
+            val showStock = (exifMask and FilmRecipe.EXIF_PLATE_STOCK) != 0
+            val cleanStock = stockLabel.trim().ifEmpty { "35MM FILM" }.uppercase(Locale.US)
+            val line1 = when {
+                cleanSig.isNotEmpty() && showStock -> "$cleanSig  ·  $cleanStock"
+                cleanSig.isNotEmpty() -> cleanSig
+                showStock -> "TRED  ·  $cleanStock"
+                else -> "TRED"
+            }
+
+            val cleanMeta = filterExifCaptionByMask(exifCaption, exifMask)
 
             val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
                 color = Color.rgb(24, 24, 28)
                 textSize = baseSize
-                letterSpacing = 0.16f
+                letterSpacing = 0.14f
                 textAlign = Paint.Align.CENTER
             }
-            val cleanStock = stockLabel.trim().ifEmpty { "35MM FILM" }
-            val line1 = "TRED  ·  ${cleanStock.uppercase(Locale.US)}"
-            val cleanMeta = exifCaption.trim().ifEmpty {
-                SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date())
-            }
-            val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
-                color = Color.rgb(122, 122, 130)
-                textSize = (baseSize * 0.72f).coerceAtLeast(15f)
-                letterSpacing = 0.08f
-                textAlign = Paint.Align.CENTER
+            val w1 = brandPaint.measureText(line1)
+            if (w1 > maxTextW && w1 > 1f) {
+                brandPaint.textSize = (baseSize * (maxTextW / w1)).coerceAtLeast(16f)
             }
 
-            val lineGap = baseSize * 1.18f
             val midY = imgBottom + footerH * 0.52f
-            canvas.drawText(line1, cx, midY - lineGap * 0.18f, brandPaint)
-            canvas.drawText(cleanMeta, cx, midY + lineGap * 0.76f, metaPaint)
+            if (cleanMeta.isBlank()) {
+                canvas.drawText(line1, cx, midY + brandPaint.textSize * 0.34f, brandPaint)
+            } else {
+                val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
+                    color = Color.rgb(122, 122, 130)
+                    textSize = (baseSize * 0.72f).coerceAtLeast(15f)
+                    letterSpacing = 0.08f
+                    textAlign = Paint.Align.CENTER
+                }
+                val w2 = metaPaint.measureText(cleanMeta)
+                if (w2 > maxTextW && w2 > 1f) {
+                    metaPaint.textSize = (metaPaint.textSize * (maxTextW / w2)).coerceAtLeast(13f)
+                }
+                val lineGap = baseSize * 1.18f
+                canvas.drawText(line1, cx, midY - lineGap * 0.18f, brandPaint)
+                canvas.drawText(cleanMeta, cx, midY + lineGap * 0.76f, metaPaint)
+            }
         }
         return framed
+    }
+
+    private fun filterExifCaptionByMask(rawCaption: String, mask: Int): String {
+        val wantFocal = (mask and FilmRecipe.EXIF_PLATE_FOCAL) != 0
+        val wantExposure = (mask and FilmRecipe.EXIF_PLATE_EXPOSURE) != 0
+        val wantDate = (mask and FilmRecipe.EXIF_PLATE_DATE) != 0
+        if (!wantFocal && !wantExposure && !wantDate) return ""
+
+        val focalRegex = Regex("^\\d+(?:\\.\\d+)?mm$", RegexOption.IGNORE_CASE)
+        val dateRegex = Regex("^\\d{4}[./-]\\d{2}[./-]\\d{2}$")
+        val shutterRegex = Regex("^(?:1/\\d+|\\d+(?:\\.\\d+)?)s?$", RegexOption.IGNORE_CASE)
+
+        val out = mutableListOf<String>()
+        var hasDate = false
+        rawCaption.split("·").map { it.trim() }.filter { it.isNotEmpty() }.forEach { tok ->
+            when {
+                focalRegex.matches(tok) -> if (wantFocal) out.add(tok)
+                dateRegex.matches(tok) -> if (wantDate) {
+                    out.add(tok)
+                    hasDate = true
+                }
+                tok.startsWith("f/", ignoreCase = true) ||
+                    tok.startsWith("ISO", ignoreCase = true) ||
+                    shutterRegex.matches(tok) -> if (wantExposure) out.add(tok)
+            }
+        }
+        if (wantDate && !hasDate) {
+            out.add(SimpleDateFormat("yyyy.MM.dd", Locale.US).format(Date()))
+        }
+        return out.joinToString("  ·  ")
     }
 
     /**
@@ -448,7 +509,9 @@ object FilmBorderRenderer {
         jpegFile: File,
         includeExifPlate: Boolean = false,
         stockLabel: String = "",
-        exifCaption: String = ""
+        exifCaption: String = "",
+        signature: String = "",
+        exifMask: Int = FilmRecipe.EXIF_PLATE_DEFAULT
     ): Boolean {
         val src = DoubleExposureEngine.decodeBitmapUpright(jpegFile) ?: return false
         return try {
@@ -456,7 +519,9 @@ object FilmBorderRenderer {
                 source = src,
                 includeExifPlate = includeExifPlate,
                 stockLabel = stockLabel,
-                exifCaption = exifCaption
+                exifCaption = exifCaption,
+                signature = signature,
+                exifMask = exifMask
             )
             try {
                 java.io.FileOutputStream(jpegFile).use { fos ->

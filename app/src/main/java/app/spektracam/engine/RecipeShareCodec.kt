@@ -56,6 +56,8 @@ object RecipeShareCodec {
             put("rb", recipe.activeRebateStyle.id)
             put("wb", recipe.whiteBorderEnabled)
             put("wbe", recipe.whiteBorderExifEnabled)
+            if (recipe.whiteBorderSignature.isNotBlank()) put("wbs", recipe.whiteBorderSignature.take(28))
+            put("wbm", recipe.whiteBorderExifMask)
             put("ds", recipe.dateStampStyle.id)
             put("se", recipe.smartExposureEnabled)
             put("dr", recipe.dynamicRangeLevel.tierIndex)
@@ -107,6 +109,8 @@ object RecipeShareCodec {
                 gate = gate,
                 whiteBorderEnabled = wb,
                 whiteBorderExifEnabled = wbe,
+                whiteBorderSignature = o.optString("wbs", baseRecipe.whiteBorderSignature).take(28),
+                whiteBorderExifMask = o.optInt("wbm", baseRecipe.whiteBorderExifMask),
                 rebateStyle = if (wb) FilmRebateStyle.OFF else rebateStyle,
                 rebateEnabled = !wb && rebateStyle != FilmRebateStyle.OFF,
                 dateStampStyle = dateStamp,

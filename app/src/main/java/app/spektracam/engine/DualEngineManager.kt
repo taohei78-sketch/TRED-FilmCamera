@@ -524,6 +524,8 @@ class DualEngineManager(private val context: Context) {
                     rebateStyle = recipe.activeRebateStyle,
                     whiteBorderEnabled = recipe.whiteBorderEnabled,
                     whiteBorderExifEnabled = recipe.whiteBorderExifEnabled,
+                    whiteBorderSignature = recipe.whiteBorderSignature,
+                    whiteBorderExifMask = recipe.whiteBorderExifMask,
                     exifCaption = formatWhiteBorderExifCaption(exifSummary),
                     dateStampStyle = recipe.dateStampStyle,
                     stockLabel = stock.name,
@@ -795,7 +797,9 @@ class DualEngineManager(private val context: Context) {
                     jpegFile = outputJpegFile,
                     includeExifPlate = recipe.whiteBorderExifEnabled,
                     stockLabel = stock.name,
-                    exifCaption = formatWhiteBorderExifCaption(exifSummary)
+                    exifCaption = formatWhiteBorderExifCaption(exifSummary),
+                    signature = recipe.whiteBorderSignature,
+                    exifMask = recipe.whiteBorderExifMask
                 )
             } else if (activeRebateStyle != app.spektracam.model.FilmRebateStyle.OFF && outputJpegFile.isFile) {
                 onProgress("印制 ${activeRebateStyle.shortLabel} 胶片黑边...")
@@ -1014,6 +1018,8 @@ class DualEngineManager(private val context: Context) {
                     rebateStyle = recipe.activeRebateStyle,
                     whiteBorderEnabled = recipe.whiteBorderEnabled,
                     whiteBorderExifEnabled = recipe.whiteBorderExifEnabled,
+                    whiteBorderSignature = recipe.whiteBorderSignature,
+                    whiteBorderExifMask = recipe.whiteBorderExifMask,
                     exifCaption = formatWhiteBorderExifCaption(exifSummary),
                     dateStampStyle = recipe.dateStampStyle,
                     stockLabel = stock.name,

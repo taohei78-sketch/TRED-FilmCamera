@@ -141,6 +141,7 @@ class FilmPreviewRenderer(
             uniform float uBridgeMix;
             uniform float uBridgeSnapScale;
             uniform float uBridgeVeil;
+            uniform float uSplitPixelX;
 
             float hash12(vec2 p) {
                 vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -301,6 +302,11 @@ class FilmPreviewRenderer(
                     color = mix(color, satinWhite, clamp(uBridgeVeil, 0.0, 0.44));
                 }
 
+                // Live 60fps Half-Screen Split Compare (Left = Original Raw Sensor, Right = Film Look)
+                if (uSplitPixelX >= 0.0 && gl_FragCoord.x < uSplitPixelX) {
+                    color = preFilm;
+                }
+
                 fragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
             }
         """
@@ -359,6 +365,7 @@ class FilmPreviewRenderer(
     private var uBridgeMixLoc = -1
     private var uBridgeSnapScaleLoc = -1
     private var uBridgeVeilLoc = -1
+    private var uSplitPixelXLoc = -1
 
     // Dual-Texture GPU Snapshot FBO for 0-stutter, 0-blur cross-sensor optical dissolve (14mm–200mm)
     private var bridgeSnapFboId = 0
@@ -443,6 +450,14 @@ class FilmPreviewRenderer(
     @Volatile var doubleExposureModeIndex: Int = 0
     @Volatile var doubleExposureBalance: Float = 0.50f
     @Volatile var doubleExposureFlipX: Boolean = false
+    @Volatile var splitCompareEnabled: Boolean = false
+    @Volatile var splitCompareStageX: Float = 0.50f
+
+    fun updateSplitCompare(enabled: Boolean, stageX: Float = splitCompareStageX) {
+        splitCompareEnabled = enabled
+        splitCompareStageX = stageX.coerceIn(0.05f, 0.95f)
+        requestRenderCallback()
+    }
 
     fun updateLut(lutBytes: ByteArray) {
         if (lutBytes.size != LutBaker.LUT_BYTES) return
@@ -807,6 +822,7 @@ class FilmPreviewRenderer(
         uBridgeMixLoc = GLES30.glGetUniformLocation(program, "uBridgeMix")
         uBridgeSnapScaleLoc = GLES30.glGetUniformLocation(program, "uBridgeSnapScale")
         uBridgeVeilLoc = GLES30.glGetUniformLocation(program, "uBridgeVeil")
+        uSplitPixelXLoc = GLES30.glGetUniformLocation(program, "uSplitPixelX")
 
         val tex = IntArray(4)
         GLES30.glGenTextures(4, tex, 0)
@@ -960,7 +976,8 @@ class FilmPreviewRenderer(
             cropZoom = bridge.liveCropZoom,
             bridgeMix = bridge.snapMix,
             bridgeSnapScale = bridge.snapScale,
-            bridgeVeil = bridge.satinVeil
+            bridgeVeil = bridge.satinVeil,
+            allowSplitCompare = true
         )
 
         // 2) Hardware GPU Video / Live Photo pass onto MediaCodec input EGLSurface!
@@ -975,7 +992,8 @@ class FilmPreviewRenderer(
         cropZoom: Float,
         bridgeMix: Float = 0.0f,
         bridgeSnapScale: Float = 1.0f,
-        bridgeVeil: Float = 0.0f
+        bridgeVeil: Float = 0.0f,
+        allowSplitCompare: Boolean = false
     ) {
         val viewRatio = targetW.toFloat() / targetH.toFloat().coerceAtLeast(1f)
         val baseScaleX: Float
@@ -1018,6 +1036,10 @@ class FilmPreviewRenderer(
         GLES30.glUniform1f(uBridgeMixLoc, bridgeMix)
         GLES30.glUniform1f(uBridgeSnapScaleLoc, bridgeSnapScale)
         GLES30.glUniform1f(uBridgeVeilLoc, bridgeVeil)
+        val splitPx = if (allowSplitCompare && splitCompareEnabled) {
+            (splitCompareStageX * targetW.toFloat()).coerceIn(1f, (targetW - 1).coerceAtLeast(1).toFloat())
+        } else -1.0f
+        GLES30.glUniform1f(uSplitPixelXLoc, splitPx)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)

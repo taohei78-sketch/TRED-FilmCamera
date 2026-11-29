@@ -13,6 +13,7 @@ import android.view.Surface
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import app.spektracam.BuildConfig
 import app.spektracam.SpektraCamApp
 import app.spektracam.audio.MechanicalShutterSound
 import app.spektracam.camera.Camera2Controller
@@ -29,6 +30,7 @@ import app.spektracam.model.CameraLensOption
 import app.spektracam.model.CameraUiStyle
 import app.spektracam.model.CapturePipelineMode
 import app.spektracam.model.CustomPreset
+import app.spektracam.model.DateStampStyle
 import app.spektracam.model.DevelopJob
 import app.spektracam.model.DoubleExposureMode
 import app.spektracam.model.DoubleExposureState
@@ -67,6 +69,7 @@ enum class AppScreen {
     CAMERA,
     GALLERY,
     GUIDE,
+    CHANGELOG,
     LOGS,
     LICENSES
 }
@@ -99,7 +102,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiStyle: StateFlow<CameraUiStyle> = _uiStyle.asStateFlow()
 
-    private val _shootingMode = MutableStateFlow(ShootingMode.PHOTO)
+    private val _shootingMode = MutableStateFlow(
+        runCatching {
+            ShootingMode.valueOf(prefs.getString("shooting_mode", ShootingMode.PHOTO.name)!!)
+        }.getOrDefault(ShootingMode.PHOTO)
+    )
     val shootingMode: StateFlow<ShootingMode> = _shootingMode.asStateFlow()
 
     private val _videoResolution = MutableStateFlow(
@@ -168,6 +175,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     )
     val showOnboarding: StateFlow<Boolean> = _showOnboarding.asStateFlow()
 
+    // v2.9.0+: Automatic One-Time "What's New" Modal when upgrading to a newer version
+    private val _showWhatsNew = MutableStateFlow(
+        prefs.getInt("last_seen_changelog_code", 0) < BuildConfig.VERSION_CODE
+    )
+    val showWhatsNew: StateFlow<Boolean> = _showWhatsNew.asStateFlow()
+
     // v2.8.0: Starred / Favorite Film Stocks (persisted)
     private val _favoriteStockUids = MutableStateFlow(
         prefs.getStringSet("favorite_stock_uids", emptySet())?.toSet() ?: emptySet()
@@ -193,26 +206,96 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     val horizonLevelEnabled: StateFlow<Boolean> = _horizonLevelEnabled.asStateFlow()
     val horizonLevelState: StateFlow<HorizonLevelState> = horizonSensor.state
 
+    // Persisted Rule-of-Thirds Composition Grid (survives app kill/restart)
+    private val _gridEnabled = MutableStateFlow(
+        prefs.getBoolean("grid_enabled", false)
+    )
+    val gridEnabled: StateFlow<Boolean> = _gridEnabled.asStateFlow()
+
+    // Live Half-Screen Split Compare (Left: Original / Right: Film Look)
+    private val _splitCompareEnabled = MutableStateFlow(
+        prefs.getBoolean("split_compare_enabled", false)
+    )
+    val splitCompareEnabled: StateFlow<Boolean> = _splitCompareEnabled.asStateFlow()
+
+    private val _splitComparePosition = MutableStateFlow(0.50f)
+    val splitComparePosition: StateFlow<Float> = _splitComparePosition.asStateFlow()
+
     private val _updateCheckState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
     val updateCheckState: StateFlow<UpdateCheckState> = _updateCheckState.asStateFlow()
 
     private var lastDisplayRotation: Int = Surface.ROTATION_0
 
-    private val _recipe = MutableStateFlow(
-        run {
-            val savedRebate = runCatching {
-                FilmRebateStyle.valueOf(prefs.getString("rebate_style", FilmRebateStyle.OFF.name)!!)
-            }.getOrDefault(FilmRebateStyle.OFF)
-            FilmRecipe(
-                smartExposureEnabled = prefs.getBoolean("smart_exposure_v7", true),
-                whiteBorderEnabled = prefs.getBoolean("white_border_enabled", false),
-                whiteBorderExifEnabled = prefs.getBoolean("white_border_exif_enabled", false),
-                rebateStyle = savedRebate,
-                rebateEnabled = savedRebate != FilmRebateStyle.OFF
-            )
-        }
-    )
+    private val _recipe = MutableStateFlow(loadPersistedRecipe())
     val recipe: StateFlow<FilmRecipe> = _recipe.asStateFlow()
+
+    private fun loadPersistedRecipe(): FilmRecipe {
+        val savedRebate = runCatching {
+            FilmRebateStyle.valueOf(prefs.getString("rebate_style", FilmRebateStyle.OFF.name)!!)
+        }.getOrDefault(FilmRebateStyle.OFF)
+        val whiteBorder = if (savedRebate != FilmRebateStyle.OFF) {
+            false
+        } else {
+            prefs.getBoolean("white_border_enabled", false)
+        }
+        val savedGate = runCatching {
+            FilmGate.valueOf(prefs.getString("film_gate", FilmGate.GATE_135.name)!!)
+        }.getOrDefault(FilmGate.GATE_135)
+        val savedDateStamp = runCatching {
+            DateStampStyle.valueOf(prefs.getString("date_stamp_style", DateStampStyle.OFF.name)!!)
+        }.getOrDefault(DateStampStyle.OFF)
+        val savedCaptureMode = runCatching {
+            CapturePipelineMode.valueOf(prefs.getString("capture_mode", CapturePipelineMode.SPECTRAL_RAW.name)!!)
+        }.getOrDefault(CapturePipelineMode.SPECTRAL_RAW)
+        val savedDr = runCatching {
+            DynamicRangeLevel.valueOf(prefs.getString("dynamic_range_level", DynamicRangeLevel.STANDARD.name)!!)
+        }.getOrDefault(DynamicRangeLevel.STANDARD)
+        return FilmRecipe(
+            stockUid = prefs.getString("stock_uid", "spk:cinestill_800t") ?: "spk:cinestill_800t",
+            paperId = prefs.getString("paper_id", "kodak_2383") ?: "kodak_2383",
+            exposureEv = prefs.getFloat("recipe_exposure_ev", 0f).coerceIn(-2f, 2f),
+            warmth = prefs.getFloat("recipe_warmth", 0f).coerceIn(-1f, 1f),
+            tint = prefs.getFloat("recipe_tint", 0f).coerceIn(-1f, 1f),
+            grainAmount = prefs.getFloat("recipe_grain", 0.45f).coerceIn(0f, 1f),
+            halationAmount = prefs.getFloat("recipe_halation", 0.25f).coerceIn(0f, 1f),
+            filmStrength = prefs.getFloat("recipe_strength", 1.0f).coerceIn(0f, 1f),
+            gate = savedGate,
+            rebateStyle = savedRebate,
+            rebateEnabled = savedRebate != FilmRebateStyle.OFF,
+            whiteBorderEnabled = whiteBorder,
+            whiteBorderExifEnabled = prefs.getBoolean("white_border_exif_enabled", false),
+            whiteBorderSignature = prefs.getString("white_border_signature", "") ?: "",
+            whiteBorderExifMask = prefs.getInt("white_border_exif_mask", FilmRecipe.EXIF_PLATE_DEFAULT),
+            dateStampStyle = savedDateStamp,
+            captureMode = savedCaptureMode,
+            smartExposureEnabled = prefs.getBoolean("smart_exposure_v7", true),
+            dynamicRangeLevel = savedDr
+        )
+    }
+
+    private fun persistRecipe(r: FilmRecipe) {
+        val activeRebate = r.activeRebateStyle
+        prefs.edit()
+            .putString("stock_uid", r.stockUid)
+            .putString("paper_id", r.paperId)
+            .putFloat("recipe_exposure_ev", r.exposureEv)
+            .putFloat("recipe_warmth", r.warmth)
+            .putFloat("recipe_tint", r.tint)
+            .putFloat("recipe_grain", r.grainAmount)
+            .putFloat("recipe_halation", r.halationAmount)
+            .putFloat("recipe_strength", r.filmStrength)
+            .putString("film_gate", r.gate.name)
+            .putString("rebate_style", activeRebate.name)
+            .putBoolean("white_border_enabled", r.whiteBorderEnabled)
+            .putBoolean("white_border_exif_enabled", r.whiteBorderExifEnabled)
+            .putString("white_border_signature", r.whiteBorderSignature)
+            .putInt("white_border_exif_mask", r.whiteBorderExifMask)
+            .putString("date_stamp_style", r.dateStampStyle.name)
+            .putString("capture_mode", r.captureMode.name)
+            .putBoolean("smart_exposure_v7", r.smartExposureEnabled)
+            .putString("dynamic_range_level", r.dynamicRangeLevel.name)
+            .apply()
+    }
 
     // Rangefinder Bright-Line Focal Frameline Mode
     private val _framelineEnabled = MutableStateFlow(
@@ -258,6 +341,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private var focusClearJob: Job? = null
     private var focalHudJob: Job? = null
     private var lensSwitchJob: Job? = null
+    private var continuousFocalSettleJob: Job? = null
     private var videoTickerJob: Job? = null
     private var timerCountdownJob: Job? = null
 
@@ -287,9 +371,16 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             engineReady.collect { ready ->
                 if (ready) {
-                    val current = activeStock.value
+                    val list = stocks.value
+                    val current = list.firstOrNull { it.uid == _recipe.value.stockUid } ?: list.firstOrNull()
                     if (current != null) {
-                        syncRendererUniforms(_recipe.value)
+                        if (current.uid != _recipe.value.stockUid) {
+                            val fixed = _recipe.value.copy(stockUid = current.uid, paperId = current.defaultPaperId)
+                            _recipe.value = fixed
+                            persistRecipe(fixed)
+                        }
+                        refreshRawStreamFlag()
+                        syncRendererUniforms(_recipe.value, overrideStock = current)
                         scheduleLutBake(immediate = true)
                     }
                 }
@@ -300,6 +391,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun attachRenderer(renderer: FilmPreviewRenderer) {
         previewRenderer = renderer
         renderer.setDisplayRotation(lastDisplayRotation)
+        renderer.histogramEnabled = _histogramEnabled.value
+        syncSplitCompareToRenderer()
         syncRendererUniforms(_recipe.value)
         cameraController.setAutoExposureGuardEnabled(_recipe.value.smartExposureEnabled)
         cameraController.setTargetVideoFps(if (_shootingMode.value == ShootingMode.VIDEO) _videoFrameRate.value.fps else 0)
@@ -364,6 +457,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         prefs.edit().putBoolean("onboarding_v28_done", true).apply()
     }
 
+    fun dismissWhatsNew() {
+        _showWhatsNew.value = false
+        prefs.edit().putInt("last_seen_changelog_code", BuildConfig.VERSION_CODE).apply()
+    }
+
     fun replayOnboarding() {
         _screen.value = AppScreen.CAMERA
         _showOnboarding.value = true
@@ -407,20 +505,64 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         showToast(if (next) "电子水平仪已开启" else "电子水平仪已关闭")
     }
 
+    fun toggleGridEnabled() {
+        val next = !_gridEnabled.value
+        _gridEnabled.value = next
+        prefs.edit().putBoolean("grid_enabled", next).apply()
+        showToast(if (next) "构图九宫格已开启" else "构图九宫格已关闭")
+    }
+
+    private var lastSplitStageFrac: Float = 0.50f
+
+    private fun syncSplitCompareToRenderer() {
+        val effective = _splitCompareEnabled.value && !_doubleExposure.value.enabled
+        previewRenderer?.updateSplitCompare(effective, lastSplitStageFrac)
+    }
+
+    fun toggleSplitCompare() {
+        val next = !_splitCompareEnabled.value
+        _splitCompareEnabled.value = next
+        prefs.edit().putBoolean("split_compare_enabled", next).apply()
+        syncSplitCompareToRenderer()
+        showToast(if (next) "分屏对比已开启（左原图 / 右胶片）" else "分屏对比已关闭")
+    }
+
+    fun updateSplitComparePosition(gateFrac: Float, stageFrac: Float) {
+        val clampedGate = gateFrac.coerceIn(0.10f, 0.90f)
+        if (abs(_splitComparePosition.value - clampedGate) > 0.0005f) {
+            _splitComparePosition.value = clampedGate
+        }
+        lastSplitStageFrac = stageFrac.coerceIn(0.02f, 0.98f)
+        syncSplitCompareToRenderer()
+    }
+
     fun toggleWhiteBorderExif() {
         val next = !_recipe.value.whiteBorderExifEnabled
-        _recipe.value = _recipe.value.copy(
+        val updated = _recipe.value.copy(
             whiteBorderExifEnabled = next,
             whiteBorderEnabled = if (next) true else _recipe.value.whiteBorderEnabled,
             rebateEnabled = if (next) false else _recipe.value.rebateEnabled,
             rebateStyle = if (next) FilmRebateStyle.OFF else _recipe.value.rebateStyle
         )
-        prefs.edit()
-            .putBoolean("white_border_exif_enabled", next)
-            .putBoolean("white_border_enabled", _recipe.value.whiteBorderEnabled)
-            .apply { if (next) putString("rebate_style", FilmRebateStyle.OFF.name) }
-            .apply()
+        _recipe.value = updated
+        persistRecipe(updated)
         showToast(if (next) "白框底部 EXIF 胶片铭牌已开启" else "白框底部铭牌已关闭")
+    }
+
+    fun setWhiteBorderSignature(signature: String) {
+        val clean = signature.replace('\n', ' ').take(28)
+        if (_recipe.value.whiteBorderSignature == clean) return
+        val updated = _recipe.value.copy(whiteBorderSignature = clean)
+        _recipe.value = updated
+        persistRecipe(updated)
+    }
+
+    fun toggleWhiteBorderExifField(bit: Int) {
+        val curMask = _recipe.value.whiteBorderExifMask
+        val nextMask = curMask xor bit
+        val updated = _recipe.value.copy(whiteBorderExifMask = nextMask)
+        _recipe.value = updated
+        persistRecipe(updated)
     }
 
     fun applyImportedRecipeCode(rawText: String): Boolean {
@@ -433,12 +575,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             decoded.recipe.copy(stockUid = fallback.uid, paperId = fallback.defaultPaperId)
         }
         _recipe.value = finalRecipe
-        prefs.edit()
-            .putBoolean("smart_exposure_v7", finalRecipe.smartExposureEnabled)
-            .putBoolean("white_border_enabled", finalRecipe.whiteBorderEnabled)
-            .putBoolean("white_border_exif_enabled", finalRecipe.whiteBorderExifEnabled)
-            .putString("rebate_style", finalRecipe.rebateStyle.name)
-            .apply()
+        persistRecipe(finalRecipe)
         cameraController.setAutoExposureGuardEnabled(finalRecipe.smartExposureEnabled)
         refreshRawStreamFlag()
         syncRendererUniforms(finalRecipe, overrideStock = targetStock)
@@ -448,23 +585,33 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun importSingleAlbumPhoto(uri: Uri) {
+        importAlbumPhotos(listOf(uri))
+    }
+
+    fun importAlbumPhotos(uris: List<Uri>) {
+        if (uris.isEmpty()) return
         val stock = activeStock.value ?: return
         val currentRecipe = _recipe.value
+        val batch = uris.take(9)
         viewModelScope.launch {
-            val copied = withContext(Dispatchers.IO) { copySystemUriToRolls(uri) }
-            if (copied == null) {
-                showToast("读取系统相册照片失败")
-                return@launch
+            var imported = 0
+            for (uri in batch) {
+                val copied = withContext(Dispatchers.IO) { copySystemUriToRolls(uri) } ?: continue
+                val exifMap = withContext(Dispatchers.IO) { extractBasicExifFromFile(copied) }
+                app.developQueue.enqueueCapture(
+                    sourceFile = copied,
+                    isRaw = false,
+                    recipe = currentRecipe,
+                    stock = stock,
+                    exifMap = exifMap
+                )
+                imported++
             }
-            val exifMap = withContext(Dispatchers.IO) { extractBasicExifFromFile(copied) }
-            app.developQueue.enqueueCapture(
-                sourceFile = copied,
-                isRaw = false,
-                recipe = currentRecipe,
-                stock = stock,
-                exifMap = exifMap
-            )
-            showToast("已导入照片 · 正在以「${stock.name}」冲洗")
+            when {
+                imported == 0 -> showToast("读取系统相册照片失败")
+                imported == 1 -> showToast("已导入 1 张照片 · 正在以「${stock.name}」冲洗")
+                else -> showToast("已批量导入 $imported 张照片 · 正在以「${stock.name}」冲洗")
+            }
         }
     }
 
@@ -516,6 +663,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (_shootingMode.value == mode) return
         _shootingMode.value = mode
+        prefs.edit().putString("shooting_mode", mode.name).apply()
         if (mode != ShootingMode.PHOTO && _doubleExposure.value.enabled) {
             toggleDoubleExposureMode()
         }
@@ -639,7 +787,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val next = !_recipe.value.smartExposureEnabled
         val updated = _recipe.value.copy(smartExposureEnabled = next)
         _recipe.value = updated
-        prefs.edit().putBoolean("smart_exposure_v7", next).apply()
+        persistRecipe(updated)
         cameraController.setAutoExposureGuardEnabled(next)
         syncRendererUniforms(updated)
         showToast(if (next) "高光保护 A 已开启" else "高光保护 A 已关闭")
@@ -647,29 +795,25 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleWhiteBorder() {
         val next = !_recipe.value.whiteBorderEnabled
-        _recipe.value = _recipe.value.copy(
+        val updated = _recipe.value.copy(
             whiteBorderEnabled = next,
             rebateEnabled = if (next) false else _recipe.value.rebateEnabled,
             rebateStyle = if (next) FilmRebateStyle.OFF else _recipe.value.rebateStyle
         )
-        prefs.edit()
-            .putBoolean("white_border_enabled", next)
-            .apply { if (next) putString("rebate_style", FilmRebateStyle.OFF.name) }
-            .apply()
+        _recipe.value = updated
+        persistRecipe(updated)
         showToast(if (next) "自动白框已开启" else "自动白框已关闭")
     }
 
     fun setRebateStyle(style: FilmRebateStyle) {
         val enabled = style != FilmRebateStyle.OFF
-        _recipe.value = _recipe.value.copy(
+        val updated = _recipe.value.copy(
             rebateStyle = style,
             rebateEnabled = enabled,
             whiteBorderEnabled = if (enabled) false else _recipe.value.whiteBorderEnabled
         )
-        prefs.edit()
-            .putString("rebate_style", style.name)
-            .apply { if (enabled) putBoolean("white_border_enabled", false) }
-            .apply()
+        _recipe.value = updated
+        persistRecipe(updated)
         showToast(if (enabled) "胶片黑边：${style.label}" else "胶片黑边已关闭")
     }
 
@@ -692,6 +836,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val clamped = warmth.coerceIn(-1f, 1f)
         val next = _recipe.value.copy(warmth = clamped)
         _recipe.value = next
+        persistRecipe(next)
         previewRenderer?.updateKelvinWhiteBalance(next.warmth, next.tint)
     }
 
@@ -699,12 +844,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val clamped = tint.coerceIn(-1f, 1f)
         val next = _recipe.value.copy(tint = clamped)
         _recipe.value = next
+        persistRecipe(next)
         previewRenderer?.updateKelvinWhiteBalance(next.warmth, next.tint)
     }
 
     fun resetWhiteBalance() {
         val next = _recipe.value.copy(warmth = 0f, tint = 0f)
         _recipe.value = next
+        persistRecipe(next)
         previewRenderer?.updateKelvinWhiteBalance(0f, 0f)
     }
 
@@ -793,6 +940,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             )
             refreshRawStreamFlag()
             previewRenderer?.setDoubleExposureGhost(null)
+            syncSplitCompareToRenderer()
             showToast("双重曝光已关闭")
         } else {
             if (_shootingMode.value != ShootingMode.PHOTO) {
@@ -808,6 +956,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             cameraController.setRawStreamEnabled(false)
             previewRenderer?.setDoubleExposureGhost(null)
             previewRenderer?.updateDoubleExposureParams(cur.mode.shaderIndex, cur.balance, cur.flipFirstHorizontal)
+            syncSplitCompareToRenderer()
             showToast("双重曝光已开启 · 拍第 1 张或从相册选图")
         }
     }
@@ -872,6 +1021,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             _doubleExposure.value = next
             cameraController.setRawStreamEnabled(false)
             previewRenderer?.updateDoubleExposureParams(next.mode.shaderIndex, next.balance, next.flipFirstHorizontal)
+            syncSplitCompareToRenderer()
             uploadGhostToRenderer(file)
             _screen.value = AppScreen.CAMERA
             showToast("已载入底片①，对准画面拍第 2 张")
@@ -908,6 +1058,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _doubleExposure.value = next
         cameraController.setRawStreamEnabled(false)
         previewRenderer?.updateDoubleExposureParams(next.mode.shaderIndex, next.balance, next.flipFirstHorizontal)
+        syncSplitCompareToRenderer()
         uploadGhostToRenderer(file)
         _screen.value = AppScreen.CAMERA
         showToast("已载入底片①，对准画面拍第 2 张")
@@ -1006,6 +1157,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             paperId = paperId
         )
         _recipe.value = next
+        persistRecipe(next)
         refreshRawStreamFlag()
         syncRendererUniforms(next, overrideStock = stock)
         scheduleLutBake(immediate = true)
@@ -1014,6 +1166,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun selectPaper(paperId: String) {
         val next = _recipe.value.copy(paperId = paperId)
         _recipe.value = next
+        persistRecipe(next)
         syncRendererUniforms(next)
         scheduleLutBake(immediate = true)
     }
@@ -1021,11 +1174,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun updateRecipe(transform: (FilmRecipe) -> FilmRecipe, rebakeLut: Boolean = false) {
         val next = transform(_recipe.value)
         _recipe.value = next
-        prefs.edit()
-            .putBoolean("smart_exposure_v7", next.smartExposureEnabled)
-            .putBoolean("white_border_enabled", next.whiteBorderEnabled)
-            .putBoolean("white_border_exif_enabled", next.whiteBorderExifEnabled)
-            .apply()
+        persistRecipe(next)
         cameraController.setAutoExposureGuardEnabled(next.smartExposureEnabled)
         syncRendererUniforms(next)
         if (rebakeLut) {
@@ -1041,10 +1190,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun applyPreset(preset: CustomPreset) {
         _recipe.value = preset.recipe
-        prefs.edit()
-            .putBoolean("smart_exposure_v7", preset.recipe.smartExposureEnabled)
-            .putBoolean("white_border_enabled", preset.recipe.whiteBorderEnabled)
-            .apply()
+        persistRecipe(preset.recipe)
         cameraController.setAutoExposureGuardEnabled(preset.recipe.smartExposureEnabled)
         refreshRawStreamFlag()
         syncRendererUniforms(preset.recipe)
@@ -1063,7 +1209,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         } else {
             CapturePipelineMode.FAST_LUT
         }
-        _recipe.value = _recipe.value.copy(captureMode = next)
+        val updated = _recipe.value.copy(captureMode = next)
+        _recipe.value = updated
+        persistRecipe(updated)
         refreshRawStreamFlag()
         showToast(
             if (next == CapturePipelineMode.SPECTRAL_RAW) "已开启 RAW 无损底片"
@@ -1072,7 +1220,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun setGate(gate: FilmGate) {
-        _recipe.value = _recipe.value.copy(gate = gate)
+        val updated = _recipe.value.copy(gate = gate)
+        _recipe.value = updated
+        persistRecipe(updated)
     }
 
     fun setEv(evStops: Float) {
@@ -1101,9 +1251,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 prefs.edit().putBoolean("frameline_enabled", false).apply()
             }
         }
-        if (!hw.isFrontCamera && hw.activeLensId == lens.id) return
+        if (!hw.isFrontCamera && hw.activeLensId == lens.id && hw.activeFocalEqMm == lens.focalEqMm) return
+        continuousFocalSettleJob?.cancel()
 
-        val oldMm = hw.availableLenses.firstOrNull { it.id == hw.activeLensId }?.focalEqMm ?: baseMm
+        val oldMm = if (hw.activeFocalEqMm > 0) hw.activeFocalEqMm
+            else hw.availableLenses.firstOrNull { it.id == hw.activeLensId }?.focalEqMm ?: baseMm
         _focalHudMm.value = lens.focalEqMm
         focalHudJob?.cancel()
         focalHudJob = viewModelScope.launch {
@@ -1111,6 +1263,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             _focalHudMm.value = null
         }
 
+        if (hardwareState.value.aeAfLocked) {
+            _focusPoint.value = null
+        }
         lensSwitchJob?.cancel()
         if (cameraController.willLensRequireSessionSwitch(lens)) {
             previewRenderer?.startFocalBridgeTransition(oldMm, lens.focalEqMm)
@@ -1124,17 +1279,76 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun selectContinuousFocalMm(mm: Int, isFinal: Boolean = false) {
+        val hw = hardwareState.value
+        if (hw.isFrontCamera) return
+        val baseMm = baseWideFocalMm()
+        if (_framelineEnabled.value) {
+            if (mm in baseMm..85) {
+                setFramelineFocalMm(mm)
+                _focalHudMm.value = mm
+                focalHudJob?.cancel()
+                focalHudJob = viewModelScope.launch {
+                    delay(850L)
+                    _focalHudMm.value = null
+                }
+                return
+            } else {
+                _framelineEnabled.value = false
+                prefs.edit().putBoolean("frameline_enabled", false).apply()
+            }
+        }
+        val oldMm = if (hw.activeFocalEqMm > 0) hw.activeFocalEqMm else baseMm
+        _focalHudMm.value = mm
+        focalHudJob?.cancel()
+        focalHudJob = viewModelScope.launch {
+            delay(850L)
+            _focalHudMm.value = null
+        }
+
+        continuousFocalSettleJob?.cancel()
+        if (isFinal) {
+            val targetLens = cameraController.resolveLensForContinuousMm(mm)
+            if (targetLens != null && cameraController.willLensRequireSessionSwitch(targetLens)) {
+                previewRenderer?.startFocalBridgeTransition(oldMm, mm)
+                continuousFocalSettleJob = viewModelScope.launch {
+                    delay(16L)
+                    cameraController.setContinuousFocalMm(mm, commitHardwareSwitch = true)
+                }
+            } else {
+                cameraController.setContinuousFocalMm(mm, commitHardwareSwitch = true)
+            }
+        } else {
+            // Instant 60fps zoom without reopening sensors mid-drag; commit physical switch only after pause!
+            cameraController.setContinuousFocalMm(mm, commitHardwareSwitch = false)
+            continuousFocalSettleJob = viewModelScope.launch {
+                delay(180L)
+                val latestMm = hardwareState.value.activeFocalEqMm
+                val targetLens = cameraController.resolveLensForContinuousMm(mm)
+                if (targetLens != null && cameraController.willLensRequireSessionSwitch(targetLens)) {
+                    previewRenderer?.startFocalBridgeTransition(latestMm, mm)
+                    delay(16L)
+                }
+                cameraController.setContinuousFocalMm(mm, commitHardwareSwitch = true)
+            }
+        }
+    }
+
     fun setZoom(zoom: Float) = cameraController.setZoom(zoom)
     fun cycleFlash() {
         val next = cameraController.cycleFlash()
         showToast("闪光灯：${next.label}")
     }
     fun switchCamera() {
+        if (hardwareState.value.aeAfLocked) {
+            _focusPoint.value = null
+        }
         previewRenderer?.startFocalBridgeTransition(24, 28)
         cameraController.switchCamera()
     }
 
     fun onTapFocus(normX: Float, normY: Float, pixelOffset: Offset) {
+        val wasLocked = hardwareState.value.aeAfLocked
         cameraController.triggerTapFocus(normX, normY)
         _focusPoint.value = pixelOffset
         focusClearJob?.cancel()
@@ -1142,6 +1356,23 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             delay(1100L)
             _focusPoint.value = null
         }
+        if (wasLocked) {
+            showToast("AE/AF 已解锁并重新对焦")
+        }
+    }
+
+    fun onLongPressAeAfLock(normX: Float, normY: Float, pixelOffset: Offset) {
+        focusClearJob?.cancel()
+        _focusPoint.value = pixelOffset
+        cameraController.lockAeAf(normX, normY)
+        showToast("AE/AF 已锁定 · 轻点画面或顶部标识解锁")
+    }
+
+    fun unlockAeAf() {
+        cameraController.unlockAeAf()
+        focusClearJob?.cancel()
+        _focusPoint.value = null
+        showToast("AE/AF 已解锁")
     }
 
     // ---- Master Shutter: Photo / Live Photo (实况) / Film Video (视频) ----
@@ -1269,10 +1500,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             enableAudio = hasAudioPermission
         )
 
-        // 2) Thread-safe handoff between Camera2 still capture & 1.8s MP4 clip completion
+        // 2) Thread-safe handoff between Camera2 still capture & 1s–6s MP4 clip completion
+        val targetLiveDurationMs = (_livePhotoDurationSec.value.coerceIn(1, 6)) * 1000L
         val liveLock = Any()
         var createdJobId: String? = null
         var pendingMotionReady: File? = null
+        var pendingMotionDurMs: Long = targetLiveDurationMs
         var motionClipFailed = false
 
         // Use crisp full-resolution JPEG during Live Photo so the 30fps motion clip NEVER stutters!
@@ -1290,9 +1523,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             } else captured.exifSummary
 
             val readyMp4: File?
+            val readyDurMs: Long
             val stillAwaiting: Boolean
             synchronized(liveLock) {
                 readyMp4 = pendingMotionReady
+                readyDurMs = pendingMotionDurMs
                 stillAwaiting = recStarted && readyMp4 == null && !motionClipFailed
             }
 
@@ -1308,24 +1543,26 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 wasFlashFired = captured.wasFlashFired,
                 originalPreviewPath = null,
                 motionVideoPath = readyMp4?.absolutePath,
+                motionDurationMs = readyDurMs,
                 awaitingMotionVideo = stillAwaiting
             )
             var lateMp4: File? = null
+            var lateDurMs: Long = targetLiveDurationMs
             var lateFailed = false
             synchronized(liveLock) {
                 createdJobId = job.id
                 if (readyMp4 == null && pendingMotionReady != null) {
                     lateMp4 = pendingMotionReady
+                    lateDurMs = pendingMotionDurMs
                 } else if (stillAwaiting && motionClipFailed) {
                     lateFailed = true
                 }
             }
-            lateMp4?.let { app.developQueue.attachMotionVideoToJob(job.id, it) }
+            lateMp4?.let { app.developQueue.attachMotionVideoToJob(job.id, it, lateDurMs) }
             if (lateFailed) app.developQueue.cancelPendingMotionVideo(job.id)
         }
 
         // 3) Drive user-selected 1s–6s Live Photo sweep ring and deliver completed MP4 cleanly into DevelopQueue
-        val targetLiveDurationMs = (_livePhotoDurationSec.value.coerceIn(1, 6)) * 1000L
         viewModelScope.launch {
             val t0 = System.currentTimeMillis()
             while (true) {
@@ -1344,6 +1581,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                             jid = createdJobId
                             if (outMp4 != null && outMp4.isFile && dur > 0L) {
                                 pendingMotionReady = outMp4
+                                pendingMotionDurMs = dur
                             } else {
                                 motionClipFailed = true
                             }
@@ -1525,6 +1763,53 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun deleteJob(jobId: String) {
         app.developQueue.deleteJob(jobId)
+    }
+
+    fun deleteJobs(jobIds: List<String>) {
+        val count = app.developQueue.deleteJobs(jobIds)
+        if (count > 0) {
+            showToast("已删除 $count 项")
+        }
+    }
+
+    fun batchRedevelopJobs(jobIds: List<String>, newStock: FilmStock) {
+        val idSet = jobIds.toSet()
+        val targets = developJobs.value.filter { it.id in idSet && !it.isVideo }
+        if (targets.isEmpty()) {
+            showToast("所选项目中没有可重冲的照片")
+            return
+        }
+        val papers = app.engineManager.papersFor(newStock)
+        val paperId = papers.firstOrNull { it.id == newStock.defaultPaperId }?.id
+            ?: papers.firstOrNull()?.id
+            ?: newStock.defaultPaperId
+        targets.forEach { job ->
+            val updatedRecipe = job.recipe.copy(
+                stockUid = newStock.uid,
+                paperId = paperId
+            )
+            app.developQueue.redevelopJob(job.id, updatedRecipe, newStock)
+        }
+        showToast("已批量换卷「${newStock.name}」· 正在重冲 ${targets.size} 张")
+    }
+
+    fun batchExportJobs(jobIds: List<String>) {
+        if (jobIds.isEmpty()) return
+        showToast("正在导出 ${jobIds.size} 项至系统相册...")
+        viewModelScope.launch {
+            val exported = withContext(Dispatchers.IO) {
+                var ok = 0
+                for (id in jobIds) {
+                    if (app.developQueue.exportJobToSystemGallery(id)) ok++
+                }
+                ok
+            }
+            if (exported > 0) {
+                showToast("已导出 $exported 项至系统相册")
+            } else {
+                showToast("所选项目尚未冲洗完成，无法导出")
+            }
+        }
     }
 
     fun papersForStock(stock: FilmStock): List<PaperMedium> = app.engineManager.papersFor(stock)

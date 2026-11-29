@@ -226,7 +226,8 @@ data class CameraLensOption(
     val cameraId: String,
     val zoomRatio: Float,
     val focalEqMm: Int,
-    val physicalCameraId: String? = null
+    val physicalCameraId: String? = null,
+    val isOpticalNative: Boolean = false
 )
 
 data class FilmRecipe(
@@ -243,11 +244,21 @@ data class FilmRecipe(
     val rebateStyle: FilmRebateStyle = FilmRebateStyle.OFF,
     val whiteBorderEnabled: Boolean = false,
     val whiteBorderExifEnabled: Boolean = false,
+    val whiteBorderSignature: String = "",
+    val whiteBorderExifMask: Int = EXIF_PLATE_DEFAULT,
     val dateStampStyle: DateStampStyle = DateStampStyle.OFF,
     val captureMode: CapturePipelineMode = CapturePipelineMode.SPECTRAL_RAW,
     val smartExposureEnabled: Boolean = true,
     val dynamicRangeLevel: DynamicRangeLevel = DynamicRangeLevel.STANDARD
 ) {
+    companion object {
+        const val EXIF_PLATE_STOCK = 1 shl 0
+        const val EXIF_PLATE_FOCAL = 1 shl 1
+        const val EXIF_PLATE_EXPOSURE = 1 shl 2
+        const val EXIF_PLATE_DATE = 1 shl 3
+        const val EXIF_PLATE_DEFAULT = EXIF_PLATE_STOCK or EXIF_PLATE_FOCAL or EXIF_PLATE_EXPOSURE
+    }
+
     val activeRebateStyle: FilmRebateStyle
         get() = when {
             whiteBorderEnabled -> FilmRebateStyle.OFF

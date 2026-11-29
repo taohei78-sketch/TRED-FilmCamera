@@ -5,6 +5,7 @@ package app.spektracam.ui.components
 
 import android.graphics.SurfaceTexture
 import android.opengl.GLSurfaceView
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -20,13 +21,19 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -102,6 +109,9 @@ fun CameraViewfinder(
     histogramData: LiveHistogramData? = null,
     horizonLevelEnabled: Boolean = false,
     horizonLevelState: HorizonLevelState = HorizonLevelState(),
+    aeAfLocked: Boolean = false,
+    splitCompareEnabled: Boolean = false,
+    splitComparePosition: Float = 0.50f,
     timerCountdownRemaining: Int = 0,
     onCancelTimerCountdown: () -> Unit = {},
     onboardingTargets: OnboardingTargetsState? = null,
@@ -113,6 +123,9 @@ fun CameraViewfinder(
     onHighlightMeterSample: (Float, Float, Float) -> Unit = { _, _, _ -> },
     onHistogramSample: (LiveHistogramData) -> Unit = {},
     onTapFocus: (normX: Float, normY: Float, pixelOffset: Offset) -> Unit,
+    onLongPressAeAfLock: (normX: Float, normY: Float, pixelOffset: Offset) -> Unit = { _, _, _ -> },
+    onUnlockAeAf: () -> Unit = {},
+    onSplitComparePositionChange: (gateFraction: Float, stageFraction: Float) -> Unit = { _, _ -> },
     onDragEv: (Float) -> Unit,
     onPinchZoom: (Float) -> Unit = {}
 ) {
@@ -144,10 +157,15 @@ fun CameraViewfinder(
     }
 
     val onTapFocusRef by rememberUpdatedState(onTapFocus)
+    val onLongPressAeAfLockRef by rememberUpdatedState(onLongPressAeAfLock)
+    val onSplitComparePositionChangeRef by rememberUpdatedState(onSplitComparePositionChange)
+    val splitCompareEnabledRef = rememberUpdatedState(splitCompareEnabled)
+    val splitComparePositionRef = rememberUpdatedState(splitComparePosition)
     val onDragEvRef by rememberUpdatedState(onDragEv)
     val onPinchZoomRef by rememberUpdatedState(onPinchZoom)
     val framelineActive = framelineEnabled && framelineCropFactor > 1.02f
     val haptic = LocalHapticFeedback.current
+    val splitGrabPx = with(density) { 28.dp.toPx() }
 
     var prevHorizonLevel by remember { mutableStateOf(false) }
     LaunchedEffect(horizonLevelEnabled, horizonLevelState.isLevel, horizonLevelState.isActive) {
@@ -196,6 +214,15 @@ fun CameraViewfinder(
 
         val targetFrameW = (if (availRatio > targetRatio) availH * targetRatio else stageW).coerceIn(1f, stageW)
         val targetFrameH = (if (availRatio > targetRatio) availH else stageW / targetRatio).coerceIn(1f, availH)
+
+        // Keep OpenGL split-compare pixel position aligned with active gate bounds on gate/orientation change
+        LaunchedEffect(splitCompareEnabled, splitComparePosition, targetFrameW, stageW) {
+            if (splitCompareEnabled && stageW > 1f) {
+                val gateLeft = (stageW - targetFrameW) * 0.5f
+                val stageFrac = ((gateLeft + targetFrameW * splitComparePosition.coerceIn(0.10f, 0.90f)) / stageW).coerceIn(0.05f, 0.95f)
+                onSplitComparePositionChangeRef(splitComparePosition, stageFrac)
+            }
+        }
 
         // Publish exact visible rounded-gate Rect (never includes outer black margins or Retro canister space!)
         var stageRootOffset by remember { mutableStateOf(Offset.Zero) }
@@ -268,76 +295,6 @@ fun CameraViewfinder(
                         stageRootOffset = Offset(b.left, b.top)
                     }
                 }
-                .pointerInput(Unit) {
-                    val touchSlop = viewConfiguration.touchSlop
-                    awaitEachGesture {
-                        val firstDown = awaitFirstDown(requireUnconsumed = false)
-                        val startPos = firstDown.position
-                        var prevPos = startPos
-                        var mode = 0 // 0=undecided, 1=evDrag, 2=pinch
-                        var movedPastSlop = false
-
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val pressedCount = event.changes.count { it.pressed }
-                            if (pressedCount == 0) break
-
-                            if (pressedCount >= 2) {
-                                if (mode == 1) isDraggingEv = false
-                                mode = 2
-                                isPinching = true
-                                movedPastSlop = true
-                                val zoomChange = event.calculateZoom()
-                                if (abs(zoomChange - 1f) > 0.002f) {
-                                    onPinchZoomRef(zoomChange)
-                                }
-                                event.changes.forEach { if (it.positionChanged()) it.consume() }
-                            } else if (mode != 2) {
-                                val change = event.changes.firstOrNull { it.pressed } ?: break
-                                val totalDx = change.position.x - startPos.x
-                                val totalDy = change.position.y - startPos.y
-                                val dist = hypot(totalDx.toDouble(), totalDy.toDouble()).toFloat()
-                                if (!movedPastSlop && dist > touchSlop) {
-                                    movedPastSlop = true
-                                    if (abs(totalDy) > abs(totalDx) * 1.15f) {
-                                        mode = 1
-                                        isDraggingEv = true
-                                        if (dragAnchorPoint == null) dragAnchorPoint = startPos
-                                    }
-                                }
-                                if (mode == 1) {
-                                    val dy = change.position.y - prevPos.y
-                                    if (abs(dy) > 0.2f) {
-                                        val deltaEv = (-dy / 180f)
-                                        val nextEv = (latestEv + deltaEv).coerceIn(-2.0f, 2.0f)
-                                        latestEv = nextEv
-                                        onDragEvRef(nextEv)
-                                    }
-                                    change.consume()
-                                }
-                                prevPos = change.position
-                            }
-                        }
-
-                        if (mode == 0 && !movedPastSlop) {
-                            val sw = size.width.toFloat().coerceAtLeast(1f)
-                            val sh = size.height.toFloat().coerceAtLeast(1f)
-                            val usableH = (sh - animBottomInsetPx.value).coerceAtLeast(120f)
-                            val fw = (if (animFrameW.value > 1f) animFrameW.value else sw).coerceIn(1f, sw)
-                            val fh = (if (animFrameH.value > 1f) animFrameH.value else usableH).coerceIn(1f, usableH)
-                            val left = (sw - fw) * 0.5f
-                            val top = (usableH - fh) * 0.5f
-                            dragAnchorPoint = startPos
-                            onTapFocusRef(
-                                ((startPos.x - left) / fw).coerceIn(0f, 1f),
-                                ((startPos.y - top) / fh).coerceIn(0f, 1f),
-                                startPos
-                            )
-                        }
-                        if (isDraggingEv) isDraggingEv = false
-                        if (isPinching) isPinching = false
-                    }
-                }
         ) {
             // Fixed full-stage GLSurfaceView with EGL_RECORDABLE_ANDROID config for GPU filtered Video & Live Photo!
             // clipToBounds() + explicit Z-order keeps SurfaceView's legacy hole-punch strictly inside its bounds
@@ -363,6 +320,121 @@ fun CameraViewfinder(
                         onRendererCreated(renderer)
                     }
                 }
+            )
+
+            // Dedicated viewfinder gesture layer positioned BELOW interactive HUD pills (AE/AF unlock / Cancel timer)
+            // so tapping top HUD pills never leaks a stray tap-focus event to Camera2!
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        val touchSlop = viewConfiguration.touchSlop
+                        awaitEachGesture {
+                            val firstDown = awaitFirstDown(requireUnconsumed = false)
+                            val startPos = firstDown.position
+                            val downMonoMs = SystemClock.uptimeMillis()
+                            var prevPos = startPos
+                            var mode = 0 // 0=undecided, 1=evDrag, 2=pinch, 3=aeAfLocked, 4=splitDrag
+                            var movedPastSlop = false
+
+                            val swInit = size.width.toFloat().coerceAtLeast(1f)
+                            val shInit = size.height.toFloat().coerceAtLeast(1f)
+                            val usableHInit = (shInit - animBottomInsetPx.value).coerceAtLeast(120f)
+                            val fwInit = (if (animFrameW.value > 1f) animFrameW.value else swInit).coerceIn(1f, swInit)
+                            val fhInit = (if (animFrameH.value > 1f) animFrameH.value else usableHInit).coerceIn(1f, usableHInit)
+                            val leftInit = (swInit - fwInit) * 0.5f
+                            val topInit = (usableHInit - fhInit) * 0.5f
+
+                            if (splitCompareEnabledRef.value) {
+                                val splitLineX = leftInit + fwInit * splitComparePositionRef.value.coerceIn(0.10f, 0.90f)
+                                if (abs(startPos.x - splitLineX) <= splitGrabPx && startPos.y in topInit..(topInit + fhInit)) {
+                                    mode = 4
+                                    movedPastSlop = true
+                                    firstDown.consume()
+                                }
+                            }
+
+                            while (true) {
+                                val event = if (mode == 0 && !movedPastSlop) {
+                                    val remMs = (460L - (SystemClock.uptimeMillis() - downMonoMs)).coerceAtLeast(1L)
+                                    val timed = withTimeoutOrNull(remMs) { awaitPointerEvent() }
+                                    if (timed == null) {
+                                        // Long press reached (460ms stationary) -> lock AE/AF on exact touched point!
+                                        mode = 3
+                                        movedPastSlop = true
+                                        dragAnchorPoint = startPos
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onLongPressAeAfLockRef(
+                                            ((startPos.x - leftInit) / fwInit).coerceIn(0f, 1f),
+                                            ((startPos.y - topInit) / fhInit).coerceIn(0f, 1f),
+                                            startPos
+                                        )
+                                        continue
+                                    }
+                                    timed
+                                } else {
+                                    awaitPointerEvent()
+                                }
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount == 0) break
+
+                                if (mode == 4) {
+                                    val change = event.changes.firstOrNull { it.pressed } ?: break
+                                    val gateFrac = ((change.position.x - leftInit) / fwInit).coerceIn(0.10f, 0.90f)
+                                    val stageFrac = ((leftInit + fwInit * gateFrac) / swInit).coerceIn(0.05f, 0.95f)
+                                    onSplitComparePositionChangeRef(gateFrac, stageFrac)
+                                    change.consume()
+                                } else if (pressedCount >= 2 && mode != 3) {
+                                    if (mode == 1) isDraggingEv = false
+                                    mode = 2
+                                    isPinching = true
+                                    movedPastSlop = true
+                                    val zoomChange = event.calculateZoom()
+                                    if (abs(zoomChange - 1f) > 0.002f) {
+                                        onPinchZoomRef(zoomChange)
+                                    }
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                } else if (mode != 2 && mode != 3) {
+                                    val change = event.changes.firstOrNull { it.pressed } ?: break
+                                    val totalDx = change.position.x - startPos.x
+                                    val totalDy = change.position.y - startPos.y
+                                    val dist = hypot(totalDx.toDouble(), totalDy.toDouble()).toFloat()
+                                    if (!movedPastSlop && dist > touchSlop) {
+                                        movedPastSlop = true
+                                        if (abs(totalDy) > abs(totalDx) * 1.15f) {
+                                            mode = 1
+                                            isDraggingEv = true
+                                            if (dragAnchorPoint == null) dragAnchorPoint = startPos
+                                        }
+                                    }
+                                    if (mode == 1) {
+                                        val dy = change.position.y - prevPos.y
+                                        if (abs(dy) > 0.2f) {
+                                            val deltaEv = (-dy / 180f)
+                                            val nextEv = (latestEv + deltaEv).coerceIn(-2.0f, 2.0f)
+                                            latestEv = nextEv
+                                            onDragEvRef(nextEv)
+                                        }
+                                        change.consume()
+                                    }
+                                    prevPos = change.position
+                                } else if (mode == 3) {
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                            }
+
+                            if (mode == 0 && !movedPastSlop) {
+                                dragAnchorPoint = startPos
+                                onTapFocusRef(
+                                    ((startPos.x - leftInit) / fwInit).coerceIn(0f, 1f),
+                                    ((startPos.y - topInit) / fhInit).coerceIn(0f, 1f),
+                                    startPos
+                                )
+                            }
+                            if (isDraggingEv) isDraggingEv = false
+                            if (isPinching) isPinching = false
+                        }
+                    }
             )
 
             // Draw-phase-only GPU overlay: grid, bright-line frameline box, focus reticle, shutter blackout, EvenOdd matte
@@ -478,12 +550,37 @@ fun CameraViewfinder(
                         }
                     }
 
+                    // Live 60fps Half-Screen Split Compare Divider Line & Tactile Circular Handle
+                    if (splitCompareEnabled) {
+                        val splitX = left + fw * splitComparePosition.coerceIn(0.10f, 0.90f)
+                        val midY = top + fh * 0.5f
+                        val handleR = 14.dp.toPx()
+                        // Subtle shadow under white hairline for bright scenes
+                        drawLine(Color.Black.copy(alpha = 0.42f), Offset(splitX, top), Offset(splitX, bottom), 3.dp.toPx())
+                        drawLine(Color.White.copy(alpha = 0.94f), Offset(splitX, top), Offset(splitX, bottom), 1.3.dp.toPx())
+                        // Draggable circular split handle
+                        drawCircle(Color(0xD8141418), radius = handleR, center = Offset(splitX, midY))
+                        drawCircle(Color.White.copy(alpha = 0.92f), radius = handleR, center = Offset(splitX, midY), style = Stroke(width = 1.25.dp.toPx()))
+                        // Left & right chevron ticks inside handle
+                        val arrowOff = 3.5.dp.toPx()
+                        val arrowW = 3.8.dp.toPx()
+                        val arrowH = 3.6.dp.toPx()
+                        drawLine(Color.White, Offset(splitX - arrowOff, midY - arrowH), Offset(splitX - arrowOff - arrowW, midY), 1.4.dp.toPx(), StrokeCap.Round)
+                        drawLine(Color.White, Offset(splitX - arrowOff - arrowW, midY), Offset(splitX - arrowOff, midY + arrowH), 1.4.dp.toPx(), StrokeCap.Round)
+                        drawLine(Color.White, Offset(splitX + arrowOff, midY - arrowH), Offset(splitX + arrowOff + arrowW, midY), 1.4.dp.toPx(), StrokeCap.Round)
+                        drawLine(Color.White, Offset(splitX + arrowOff + arrowW, midY), Offset(splitX + arrowOff, midY + arrowH), 1.4.dp.toPx(), StrokeCap.Round)
+                    }
+
                     // Focus reticle + Vertical Sun Exposure Rail clamped cleanly inside the active gate frame
                     if (activeReticle != null) {
                         val r = 28.dp.toPx().coerceAtMost(minOf(fw, fh) * 0.22f)
                         val arm = 10.dp.toPx().coerceAtMost(r * 0.45f)
-                        val strokeW = 1.6.dp.toPx()
-                        val c = if (isDraggingEv) Color(0xFFF6C21A) else Color.White.copy(alpha = 0.92f)
+                        val strokeW = if (aeAfLocked) 2.0.dp.toPx() else 1.6.dp.toPx()
+                        val c = when {
+                            aeAfLocked -> Color(0xFFE8B84B)
+                            isDraggingEv -> Color(0xFFF6C21A)
+                            else -> Color.White.copy(alpha = 0.92f)
+                        }
                         val minCx = left + r + 12f
                         val maxCx = (right - r - 36f).coerceAtLeast(minCx)
                         val minCy = top + r + 14f
@@ -503,6 +600,17 @@ fun CameraViewfinder(
                         drawLine(c, Offset(x0, y1), Offset(x0, y1 - arm), strokeW)
                         drawLine(c, Offset(x1, y1), Offset(x1 - arm, y1), strokeW)
                         drawLine(c, Offset(x1, y1), Offset(x1, y1 - arm), strokeW)
+                        if (aeAfLocked) {
+                            // Inner crisp gold lock square & center dot
+                            val ir = r * 0.62f
+                            drawRect(
+                                color = c.copy(alpha = 0.72f),
+                                topLeft = Offset(cx - ir, cy - ir),
+                                size = Size(ir * 2f, ir * 2f),
+                                style = Stroke(width = 1.1.dp.toPx())
+                            )
+                            drawCircle(color = c, radius = 2.2.dp.toPx(), center = Offset(cx, cy))
+                        }
 
                         val railX = if (x1 + 22.dp.toPx() < right - 10f) x1 + 16.dp.toPx() else x0 - 16.dp.toPx()
                         val railHalf = 38.dp.toPx().coerceAtMost(fh * 0.34f)
@@ -626,6 +734,84 @@ fun CameraViewfinder(
                         fontWeight = FontWeight.SemiBold,
                         fontFamily = FontFamily.Monospace
                     )
+                }
+            }
+
+            // Golden AE/AF LOCK badge at top-center of active gate (tap pill to unlock cleanly!)
+            AnimatedVisibility(
+                visible = aeAfLocked && !isDraggingEv && focalHudMm == null,
+                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f)),
+                exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.90f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        val usableH = (stageH - animBottomInsetPx.value).coerceAtLeast(120f)
+                        val fh = (if (animFrameH.value > 1f) animFrameH.value else usableH).coerceIn(1f, usableH)
+                        translationY = ((usableH - fh) * 0.5f).coerceAtLeast(0f) + 12.dp.toPx()
+                    }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xE6E8B84B))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onUnlockAeAf()
+                        }
+                        .padding(horizontal = 11.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = "AE/AF LOCK",
+                        tint = Color.Black,
+                        modifier = Modifier.size(11.dp)
+                    )
+                    Text(
+                        text = "AE/AF LOCK · 点此解锁",
+                        color = Color.Black,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            // Whisper-quiet "原图" / "胶片" corner badges when Live Half-Screen Split Compare is active
+            if (splitCompareEnabled) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .graphicsLayer {
+                            val usableH = (stageH - animBottomInsetPx.value).coerceAtLeast(120f)
+                            val fw = (if (animFrameW.value > 1f) animFrameW.value else stageW).coerceIn(1f, stageW)
+                            val fh = (if (animFrameH.value > 1f) animFrameH.value else usableH).coerceIn(1f, usableH)
+                            translationX = ((stageW - fw) * 0.5f).coerceAtLeast(0f) + 10.dp.toPx()
+                            translationY = ((usableH - fh) * 0.5f).coerceAtLeast(0f) + 10.dp.toPx()
+                        }
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0x8808080A))
+                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                ) {
+                    Text("原图", color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .graphicsLayer {
+                            val usableH = (stageH - animBottomInsetPx.value).coerceAtLeast(120f)
+                            val fw = (if (animFrameW.value > 1f) animFrameW.value else stageW).coerceIn(1f, stageW)
+                            val fh = (if (animFrameH.value > 1f) animFrameH.value else usableH).coerceIn(1f, usableH)
+                            translationX = -((stageW - fw) * 0.5f).coerceAtLeast(0f) - 10.dp.toPx()
+                            translationY = ((usableH - fh) * 0.5f).coerceAtLeast(0f) + 10.dp.toPx()
+                        }
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0x99161410))
+                        .border(0.5.dp, Color(0xFFE8B84B).copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.5.dp)
+                ) {
+                    Text("胶片", color = Color(0xFFE8B84B), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 

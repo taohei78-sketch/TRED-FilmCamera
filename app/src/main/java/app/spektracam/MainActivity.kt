@@ -65,7 +65,11 @@ import app.spektracam.model.DateStampStyle
 import app.spektracam.model.ShootingMode
 import app.spektracam.ui.AppScreen
 import app.spektracam.ui.CameraViewModel
+import app.spektracam.ui.camera.UnifiedCameraCallbacks
 import app.spektracam.ui.camera.UnifiedCameraScreen
+import app.spektracam.ui.camera.UnifiedCameraUiState
+import app.spektracam.ui.changelog.ChangelogScreen
+import app.spektracam.ui.changelog.WhatsNewModalDialog
 import app.spektracam.ui.components.OnboardingCoachOverlay
 import app.spektracam.ui.components.rememberOnboardingTargetsState
 import app.spektracam.ui.gallery.FilmRollScreen
@@ -204,11 +208,11 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
         }
     }
 
-    val pickSingleAlbumLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.importSingleAlbumPhoto(uri)
+    val pickMultiAlbumLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 9)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.importAlbumPhotos(uris)
         }
     }
 
@@ -254,11 +258,15 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     val histogramEnabled by viewModel.histogramEnabled.collectAsState()
     val histogramData by viewModel.histogramData.collectAsState()
     val showOnboarding by viewModel.showOnboarding.collectAsState()
+    val showWhatsNew by viewModel.showWhatsNew.collectAsState()
     val favoriteStockUids by viewModel.favoriteStockUids.collectAsState()
     val shutterTimer by viewModel.shutterTimer.collectAsState()
     val timerCountdownRemaining by viewModel.timerCountdownRemaining.collectAsState()
     val horizonLevelEnabled by viewModel.horizonLevelEnabled.collectAsState()
     val horizonLevelState by viewModel.horizonLevelState.collectAsState()
+    val gridEnabled by viewModel.gridEnabled.collectAsState()
+    val splitCompareEnabled by viewModel.splitCompareEnabled.collectAsState()
+    val splitComparePosition by viewModel.splitComparePosition.collectAsState()
     val updateCheckState by viewModel.updateCheckState.collectAsState()
     val framelineEnabled by viewModel.framelineEnabled.collectAsState()
     val framelineFocalMm by viewModel.framelineFocalMm.collectAsState()
@@ -320,7 +328,17 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     val onToggleRebate: () -> Unit = {
         viewModel.updateRecipe({ r ->
             val next = !r.rebateEnabled
-            r.copy(rebateEnabled = next, whiteBorderEnabled = if (next) false else r.whiteBorderEnabled)
+            val nextStyle = if (next) {
+                if (r.rebateStyle != app.spektracam.model.FilmRebateStyle.OFF) r.rebateStyle
+                else app.spektracam.model.FilmRebateStyle.KODAK_35MM
+            } else {
+                app.spektracam.model.FilmRebateStyle.OFF
+            }
+            r.copy(
+                rebateEnabled = next,
+                rebateStyle = nextStyle,
+                whiteBorderEnabled = if (next) false else r.whiteBorderEnabled
+            )
         }, rebakeLut = false)
     }
     val onCycleDateStamp: () -> Unit = {
@@ -354,96 +372,115 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
         } else {
             // 1) Persistent Seamless Unified Camera Screen:
             // Keeps GLSurfaceView + Camera2 hot across Minimal <-> Retro AND Gallery/Guide/Logs transitions!
+            val cameraCallbacks = remember(viewModel, onCaptureAction, onToggleRebate, onCycleDateStamp, onPickSystemFirstForDe) {
+                UnifiedCameraCallbacks(
+                    onRendererCreated = viewModel::attachRenderer,
+                    onSurfaceTextureReady = viewModel::onSurfaceTextureReady,
+                    onHighlightMeterSample = viewModel::onHighlightMeterSample,
+                    onHistogramSample = viewModel::onHistogramSample,
+                    onTapFocus = viewModel::onTapFocus,
+                    onLongPressAeAfLock = viewModel::onLongPressAeAfLock,
+                    onUnlockAeAf = viewModel::unlockAeAf,
+                    onPinchZoom = viewModel::onPinchZoom,
+                    onSelectShootingMode = viewModel::setShootingMode,
+                    onSelectLiveDurationSec = viewModel::setLivePhotoDurationSec,
+                    onSelectVideoResolution = viewModel::setVideoResolution,
+                    onSelectVideoFrameRate = viewModel::setVideoFrameRate,
+                    onCycleVideoResolution = viewModel::cycleVideoSpecQuick,
+                    onCycleVideoFrameRate = viewModel::cycleVideoFpsQuick,
+                    onToggleUiStyle = viewModel::toggleUiStyle,
+                    onToggleCaptureMode = viewModel::toggleCaptureMode,
+                    onToggleSmartExposure = viewModel::toggleSmartExposure,
+                    onToggleWhiteBorder = viewModel::toggleWhiteBorder,
+                    onToggleWhiteBorderExif = viewModel::toggleWhiteBorderExif,
+                    onSetWhiteBorderSignature = viewModel::setWhiteBorderSignature,
+                    onToggleWhiteBorderExifField = viewModel::toggleWhiteBorderExifField,
+                    onToggleFrameline = viewModel::toggleFramelineMode,
+                    onSetFramelineFocalMm = viewModel::setFramelineFocalMm,
+                    onToggleDoubleExposure = viewModel::toggleDoubleExposureMode,
+                    onToggleHistogram = viewModel::toggleHistogramEnabled,
+                    onToggleHorizonLevel = viewModel::toggleHorizonLevel,
+                    onToggleGrid = viewModel::toggleGridEnabled,
+                    onToggleSplitCompare = viewModel::toggleSplitCompare,
+                    onSplitComparePositionChange = viewModel::updateSplitComparePosition,
+                    onSelectShutterTimer = viewModel::setShutterTimer,
+                    onCycleShutterTimer = viewModel::cycleShutterTimer,
+                    onCancelTimerCountdown = viewModel::cancelShutterCountdown,
+                    onReplayOnboarding = viewModel::replayOnboarding,
+                    onCheckForUpdates = viewModel::checkForUpdates,
+                    onSetDoubleExposureMode = viewModel::setDoubleExposureMode,
+                    onSetDoubleExposureBalance = viewModel::setDoubleExposureBalance,
+                    onToggleDoubleExposureFlip = viewModel::toggleDoubleExposureFlipFirst,
+                    onRetakeDoubleExposureFirst = viewModel::retakeDoubleExposureFirst,
+                    onPickSystemFirstForDe = onPickSystemFirstForDe,
+                    onOpenDoubleExposureStudio = { showDoubleExposureStudio = true },
+                    onSelectShutterSound = viewModel::setShutterSoundProfile,
+                    onToggleLandscape = viewModel::toggleLandscapeEnabled,
+                    onSelectStock = viewModel::selectStock,
+                    onSelectLens = viewModel::selectLens,
+                    onSelectContinuousFocalMm = viewModel::selectContinuousFocalMm,
+                    onSetGate = viewModel::setGate,
+                    onSetEv = viewModel::setEv,
+                    onSetWarmth = viewModel::setWarmth,
+                    onSetTint = viewModel::setTint,
+                    onResetWhiteBalance = viewModel::resetWhiteBalance,
+                    onToggleRebate = onToggleRebate,
+                    onSelectRebateStyle = viewModel::setRebateStyle,
+                    onCycleDateStamp = onCycleDateStamp,
+                    onSetManual = viewModel::setManualExposure,
+                    onCycleFlash = viewModel::cycleFlash,
+                    onSwitchCamera = viewModel::switchCamera,
+                    onOpenCatalog = { showCatalogSheet = true },
+                    onOpenRecipe = { showRecipeSheet = true },
+                    onOpenGuide = { viewModel.navigateTo(AppScreen.GUIDE) },
+                    onOpenChangelog = { viewModel.navigateTo(AppScreen.CHANGELOG) },
+                    onOpenLogs = { viewModel.navigateTo(AppScreen.LOGS) },
+                    onOpenGallery = { viewModel.navigateTo(AppScreen.GALLERY) },
+                    onOpenLicenses = { viewModel.navigateTo(AppScreen.LICENSES) },
+                    onCapture = onCaptureAction
+                )
+            }
             UnifiedCameraScreen(
-                uiStyle = uiStyle,
-                stocks = stocks,
-                activeStock = activeStock,
-                recipe = recipe,
-                hw = hw,
-                jobs = jobs,
-                frameCounter = frameCounter,
-                shootingMode = shootingMode,
-                videoResolution = videoResolution,
-                videoFrameRate = videoFrameRate,
-                isRecordingVideo = isRecordingVideo,
-                recordingElapsedMs = recordingElapsedMs,
-                isCapturingLivePhoto = isCapturingLivePhoto,
-                livePhotoProgress = livePhotoProgress,
-                livePhotoDurationSec = livePhotoDurationSec,
-                shutterSoundProfile = shutterSoundProfile,
-                landscapeEnabled = landscapeEnabled,
-                histogramEnabled = histogramEnabled,
-                histogramData = histogramData,
-                horizonLevelEnabled = horizonLevelEnabled,
-                horizonLevelState = horizonLevelState,
-                shutterTimer = shutterTimer,
-                timerCountdownRemaining = timerCountdownRemaining,
-                favoriteStockUids = favoriteStockUids,
-                onboardingTargets = onboardingTargets,
-                updateCheckState = updateCheckState,
-                framelineEnabled = framelineEnabled,
-                framelineFocalMm = framelineFocalMm,
-                framelineCropFactor = framelineCropFactor,
-                focalHudMm = focalHudMm,
-                doubleExposure = doubleExposure,
-                shutterFlashTick = shutterFlashTick,
-                focusPoint = focusPoint,
-                isBakingLut = isBakingLut,
-                onRendererCreated = viewModel::attachRenderer,
-                onSurfaceTextureReady = viewModel::onSurfaceTextureReady,
-                onHighlightMeterSample = viewModel::onHighlightMeterSample,
-                onHistogramSample = viewModel::onHistogramSample,
-                onTapFocus = viewModel::onTapFocus,
-                onPinchZoom = viewModel::onPinchZoom,
-                onSelectShootingMode = viewModel::setShootingMode,
-                onSelectLiveDurationSec = viewModel::setLivePhotoDurationSec,
-                onSelectVideoResolution = viewModel::setVideoResolution,
-                onSelectVideoFrameRate = viewModel::setVideoFrameRate,
-                onCycleVideoResolution = viewModel::cycleVideoSpecQuick,
-                onCycleVideoFrameRate = viewModel::cycleVideoFpsQuick,
-                onToggleUiStyle = viewModel::toggleUiStyle,
-                onToggleCaptureMode = viewModel::toggleCaptureMode,
-                onToggleSmartExposure = viewModel::toggleSmartExposure,
-                onToggleWhiteBorder = viewModel::toggleWhiteBorder,
-                onToggleWhiteBorderExif = viewModel::toggleWhiteBorderExif,
-                onToggleFrameline = viewModel::toggleFramelineMode,
-                onSetFramelineFocalMm = viewModel::setFramelineFocalMm,
-                onToggleDoubleExposure = viewModel::toggleDoubleExposureMode,
-                onToggleHistogram = viewModel::toggleHistogramEnabled,
-                onToggleHorizonLevel = viewModel::toggleHorizonLevel,
-                onSelectShutterTimer = viewModel::setShutterTimer,
-                onCycleShutterTimer = viewModel::cycleShutterTimer,
-                onCancelTimerCountdown = viewModel::cancelShutterCountdown,
-                onReplayOnboarding = viewModel::replayOnboarding,
-                onCheckForUpdates = viewModel::checkForUpdates,
-                onSetDoubleExposureMode = viewModel::setDoubleExposureMode,
-                onSetDoubleExposureBalance = viewModel::setDoubleExposureBalance,
-                onToggleDoubleExposureFlip = viewModel::toggleDoubleExposureFlipFirst,
-                onRetakeDoubleExposureFirst = viewModel::retakeDoubleExposureFirst,
-                onPickSystemFirstForDe = onPickSystemFirstForDe,
-                onOpenDoubleExposureStudio = { showDoubleExposureStudio = true },
-                onSelectShutterSound = viewModel::setShutterSoundProfile,
-                onToggleLandscape = viewModel::toggleLandscapeEnabled,
-                onSelectStock = viewModel::selectStock,
-                onSelectLens = viewModel::selectLens,
-                onSetGate = viewModel::setGate,
-                onSetEv = viewModel::setEv,
-                onSetWarmth = viewModel::setWarmth,
-                onSetTint = viewModel::setTint,
-                onResetWhiteBalance = viewModel::resetWhiteBalance,
-                onToggleRebate = onToggleRebate,
-                onSelectRebateStyle = viewModel::setRebateStyle,
-                onCycleDateStamp = onCycleDateStamp,
-                onSetManual = viewModel::setManualExposure,
-                onCycleFlash = viewModel::cycleFlash,
-                onSwitchCamera = viewModel::switchCamera,
-                onOpenCatalog = { showCatalogSheet = true },
-                onOpenRecipe = { showRecipeSheet = true },
-                onOpenGuide = { viewModel.navigateTo(AppScreen.GUIDE) },
-                onOpenLogs = { viewModel.navigateTo(AppScreen.LOGS) },
-                onOpenGallery = { viewModel.navigateTo(AppScreen.GALLERY) },
-                onOpenLicenses = { viewModel.navigateTo(AppScreen.LICENSES) },
-                onCapture = onCaptureAction
+                ui = UnifiedCameraUiState(
+                    uiStyle = uiStyle,
+                    stocks = stocks,
+                    activeStock = activeStock,
+                    recipe = recipe,
+                    hw = hw,
+                    jobs = jobs,
+                    frameCounter = frameCounter,
+                    shootingMode = shootingMode,
+                    videoResolution = videoResolution,
+                    videoFrameRate = videoFrameRate,
+                    isRecordingVideo = isRecordingVideo,
+                    recordingElapsedMs = recordingElapsedMs,
+                    isCapturingLivePhoto = isCapturingLivePhoto,
+                    livePhotoProgress = livePhotoProgress,
+                    livePhotoDurationSec = livePhotoDurationSec,
+                    shutterSoundProfile = shutterSoundProfile,
+                    landscapeEnabled = landscapeEnabled,
+                    histogramEnabled = histogramEnabled,
+                    histogramData = histogramData,
+                    horizonLevelEnabled = horizonLevelEnabled,
+                    horizonLevelState = horizonLevelState,
+                    gridEnabled = gridEnabled,
+                    splitCompareEnabled = splitCompareEnabled,
+                    splitComparePosition = splitComparePosition,
+                    shutterTimer = shutterTimer,
+                    timerCountdownRemaining = timerCountdownRemaining,
+                    favoriteStockUids = favoriteStockUids,
+                    onboardingTargets = onboardingTargets,
+                    updateCheckState = updateCheckState,
+                    framelineEnabled = framelineEnabled,
+                    framelineFocalMm = framelineFocalMm,
+                    framelineCropFactor = framelineCropFactor,
+                    focalHudMm = focalHudMm,
+                    doubleExposure = doubleExposure,
+                    shutterFlashTick = shutterFlashTick,
+                    focusPoint = focusPoint,
+                    isBakingLut = isBakingLut
+                ),
+                actions = cameraCallbacks
             )
 
             // 2) Smooth Fluid Animated Secondary Screen Overlay (Zero camera reload lag on return!)
@@ -463,7 +500,7 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                             papersForStock = viewModel::papersForStock,
                             onBack = { viewModel.navigateTo(AppScreen.CAMERA) },
                             onImportAlbumPhoto = {
-                                pickSingleAlbumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                pickMultiAlbumLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                             },
                             onGenerateContactSheet = viewModel::generateContactSheet,
                             onOpenDoubleExposureStudio = { showDoubleExposureStudio = true },
@@ -471,13 +508,23 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                             onRedevelopDoubleExposure = viewModel::redevelopDoubleExposureJob,
                             onUseAsDoubleExposureFirst = viewModel::useGalleryJobAsDoubleExposureFirst,
                             onSaveEditedPhoto = viewModel::saveEditedJobPhoto,
-                            onDelete = viewModel::deleteJob
+                            onDelete = viewModel::deleteJob,
+                            onBatchDelete = viewModel::deleteJobs,
+                            onBatchRedevelop = viewModel::batchRedevelopJobs,
+                            onBatchExport = viewModel::batchExportJobs
                         )
                     }
                     AppScreen.GUIDE -> {
                         GuideScreen(
                             onBack = { viewModel.navigateTo(AppScreen.CAMERA) },
-                            onReplayOnboarding = viewModel::replayOnboarding
+                            onReplayOnboarding = viewModel::replayOnboarding,
+                            onOpenChangelog = { viewModel.navigateTo(AppScreen.CHANGELOG) }
+                        )
+                    }
+                    AppScreen.CHANGELOG -> {
+                        ChangelogScreen(
+                            onBack = { viewModel.navigateTo(AppScreen.CAMERA) },
+                            onOpenGuide = { viewModel.navigateTo(AppScreen.GUIDE) }
                         )
                     }
                     AppScreen.LOGS -> {
@@ -537,6 +584,23 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                 onFinish = viewModel::completeOnboarding
             )
         }
+    }
+
+    if (showWhatsNew &&
+        !showOnboarding &&
+        hasCameraPerm &&
+        screen == AppScreen.CAMERA &&
+        !showCatalogSheet &&
+        !showRecipeSheet &&
+        !showDoubleExposureStudio
+    ) {
+        WhatsNewModalDialog(
+            onOpenFullChangelog = {
+                viewModel.dismissWhatsNew()
+                viewModel.navigateTo(AppScreen.CHANGELOG)
+            },
+            onDismiss = viewModel::dismissWhatsNew
+        )
     }
 
     if (showCatalogSheet) {
