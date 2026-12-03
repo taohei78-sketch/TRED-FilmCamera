@@ -1521,6 +1521,7 @@ private fun DoubleExposureRemixSheet(
         containerColor = Color(0xFF0E0E10),
         dragHandle = null
     ) {
+        app.spektracam.ui.util.UnlockHighRefreshRateForCurrentWindow()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

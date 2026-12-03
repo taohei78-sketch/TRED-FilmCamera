@@ -130,6 +130,10 @@ class FilmPreviewRenderer(
             uniform float uSmartDr;
             uniform float uTime;
             uniform vec3 uWbGains;
+            uniform float uWbActive;
+            uniform float uFastVideoPass;
+            uniform float uEncoderRot90;
+            uniform vec4 uGateRect; // x=leftPx, y=bottomPxGL, z=widthPx, w=heightPx
             uniform float uBloomAmount;
             uniform vec3 uBloomTint;
             uniform float uClarity;
@@ -140,8 +144,18 @@ class FilmPreviewRenderer(
             uniform vec2 uGhostUvScale;
             uniform float uBridgeMix;
             uniform float uBridgeSnapScale;
+            uniform vec2 uBridgeUvScale;
             uniform float uBridgeVeil;
             uniform float uSplitPixelX;
+            uniform int uTiltShiftMode;
+            uniform float uTiltShiftCenter;
+            uniform float uTiltShiftWidth;
+            uniform float uTiltShiftBlur;
+            uniform float uViewAspect;
+            uniform float uAppleActive;
+            uniform vec4 uAppleToneColor; // x=gamma, y=color, z=shadowLift, w=extraContrast
+            uniform vec4 uAppleSkin;      // x=skinWarm, y=skinRose, z=skinLuma, w=monoAmount
+            uniform vec3 uAppleTint;      // global 3-zone mood tint RGB
 
             float hash12(vec2 p) {
                 vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -225,10 +239,79 @@ class FilmPreviewRenderer(
                 }
             }
 
+            // 1:1 Apple Photographic Styles Palette math (identical to ApplePaletteEngine CPU!)
+            vec3 applyApplePalette(vec3 c) {
+                float r = c.r;
+                float g = c.g;
+                float b = c.b;
+                float cMax = max(r, max(g, b));
+                float cMin = min(r, min(g, b));
+                float delta = cMax - cMin;
+                float origLuma = dot(c, vec3(0.299, 0.587, 0.114));
+
+                float skinWeight = 0.0;
+                if (delta > 0.015 && cMax > 0.10 && r >= g && r > b) {
+                    float sat = delta / cMax;
+                    if (sat >= 0.06 && sat <= 0.68 && origLuma >= 0.14 && origLuma <= 0.92) {
+                        float hue = mod(60.0 * ((g - b) / delta), 360.0);
+                        if (hue < 0.0) hue += 360.0;
+                        float dist = min(abs(hue - 26.0), abs(hue - 386.0));
+                        if (dist < 26.0) {
+                            float hW = 1.0 - dist / 26.0;
+                            float lW = clamp(1.0 - abs(origLuma - 0.60) * 1.6, 0.25, 1.0);
+                            skinWeight = hW * hW * lW;
+                        }
+                    }
+                }
+
+                if (skinWeight > 0.005) {
+                    float sw = skinWeight;
+                    r = clamp(r + (uAppleSkin.x * 0.055 + uAppleSkin.y * 0.042 + uAppleSkin.z * 0.65) * sw, 0.0, 1.0);
+                    g = clamp(g + (uAppleSkin.x * 0.014 - uAppleSkin.y * 0.022 + uAppleSkin.z * 0.62) * sw, 0.0, 1.0);
+                    b = clamp(b + (-uAppleSkin.x * 0.058 + uAppleSkin.y * 0.024 + uAppleSkin.z * 0.60) * sw, 0.0, 1.0);
+                }
+
+                float midMask = clamp(4.0 * origLuma * (1.0 - origLuma), 0.10, 1.0);
+                vec3 col = clamp(vec3(r, g, b) + uAppleTint * midMask, 0.0, 1.0);
+
+                float luma = clamp(dot(col, vec3(0.299, 0.587, 0.114)), 0.0, 1.0);
+                float targetL = (luma > 0.0005) ? pow(luma, uAppleToneColor.x) : 0.0;
+                targetL = clamp((targetL - 0.48) * uAppleToneColor.w + 0.48, 0.0, 1.0);
+                float invL = 1.0 - targetL;
+                targetL = clamp(targetL + invL * invL * uAppleToneColor.z, 0.0, 1.0);
+
+                if (luma > 0.002) {
+                    float ratio = clamp(targetL / luma, 0.25, 2.8);
+                    vec3 nr = clamp(col * ratio, 0.0, 1.0);
+                    float dL = targetL - luma;
+                    col = clamp(nr * 0.88 + clamp(col + vec3(dL), 0.0, 1.0) * 0.12, 0.0, 1.0);
+                } else if (targetL > 0.001) {
+                    col = vec3(targetL);
+                }
+
+                float colorAmt = uAppleToneColor.y;
+                if (abs(colorAmt) > 0.005) {
+                    float lum2 = dot(col, vec3(0.299, 0.587, 0.114));
+                    float mx2 = max(col.r, max(col.g, col.b));
+                    float mn2 = min(col.r, min(col.g, col.b));
+                    float sat2 = (mx2 > 0.005) ? ((mx2 - mn2) / mx2) : 0.0;
+                    float satScale = (colorAmt >= 0.0)
+                        ? (1.0 + colorAmt * 0.72 * (1.0 - sat2 * 0.45) * (1.0 - skinWeight * 0.42))
+                        : clamp(1.0 + colorAmt, 0.0, 1.0);
+                    col = clamp(mix(vec3(lum2), col, satScale), 0.0, 1.0);
+                }
+
+                if (uAppleSkin.w > 0.005) {
+                    float bw = clamp(dot(col, vec3(0.34, 0.54, 0.12)), 0.0, 1.0);
+                    col = mix(col, vec3(bw), uAppleSkin.w);
+                }
+                return col;
+            }
+
             void main() {
                 vec3 rawSrc = texture(uCameraTex, vTexCoord).rgb;
                 if (uBridgeMix > 0.001) {
-                    vec2 sUv = (vBridgeUv - vec2(0.5)) / max(uBridgeSnapScale, 0.5) + vec2(0.5);
+                    vec2 sUv = (vBridgeUv - vec2(0.5)) * uBridgeUvScale / max(uBridgeSnapScale, 0.5) + vec2(0.5);
                     vec3 snapCol = (sUv.x >= 0.0 && sUv.x <= 1.0 && sUv.y >= 0.0 && sUv.y <= 1.0)
                         ? texture(uSnapshotTex, sUv).rgb
                         : vec3(0.02);
@@ -245,19 +328,100 @@ class FilmPreviewRenderer(
                     preFilm = blendDoubleExposure(ghostColor, rawSrc, uGhostMode, uGhostBalance);
                 }
 
-                // Instant 0ms Kelvin White Balance & Tint in live viewfinder!
-                vec3 wbSrc = applyWhiteBalance(preFilm, uWbGains);
+                // Live 60fps True Optical Scheimpflug Tilt-Shift ("小人国") Linear-Light Circular Bokeh (0 cost when OFF!)
+                // Uses exact visible rounded viewfinder uGateRect so top & bottom blur 100% symmetrically
+                // and match the golden dashed focus lines pixel-for-pixel in ALL gates & Minimal/Retro modes!
+                float tsBlurAmt = 0.0;
+                if (uTiltShiftMode > 0 && uBridgeMix < 0.01) {
+                    vec2 screenUv;
+                    if (uEncoderRot90 > 0.5) {
+                        screenUv = vec2(
+                            clamp((gl_FragCoord.y - uGateRect.y) / max(uGateRect.w, 1.0), 0.0, 1.0),
+                            clamp((gl_FragCoord.x - uGateRect.x) / max(uGateRect.z, 1.0), 0.0, 1.0)
+                        );
+                    } else {
+                        screenUv = vec2(
+                            clamp((gl_FragCoord.x - uGateRect.x) / max(uGateRect.z, 1.0), 0.0, 1.0),
+                            clamp(1.0 - (gl_FragCoord.y - uGateRect.y) / max(uGateRect.w, 1.0), 0.0, 1.0)
+                        );
+                    }
+                    float gateAspect = (uEncoderRot90 > 0.5)
+                        ? (max(uGateRect.w, 1.0) / max(uGateRect.z, 1.0))
+                        : (max(uGateRect.z, 1.0) / max(uGateRect.w, 1.0));
+                    float tsDist = 0.0;
+                    if (uTiltShiftMode == 1) {
+                        tsDist = abs(screenUv.y - uTiltShiftCenter);
+                    } else if (uTiltShiftMode == 2) {
+                        tsDist = abs(screenUv.x - uTiltShiftCenter);
+                    } else {
+                        vec2 d = screenUv - vec2(0.5, uTiltShiftCenter);
+                        tsDist = length(vec2(d.x * max(gateAspect, 1.0), d.y / min(gateAspect, 1.0)));
+                    }
+                    float halfBand = uTiltShiftWidth * 0.5;
+                    // Smooth natural optical CoC wedge starting right outside BOTH dashed guide lines
+                    float cocNorm = clamp((tsDist - halfBand) / 0.27, 0.0, 1.0);
+                    tsBlurAmt = pow(cocNorm, 1.38) * uTiltShiftBlur;
+                    if (tsBlurAmt > 0.008) {
+                        float rad = tsBlurAmt * 0.034;
+                        vec2 aspectScale = vec2(1.0, max(uViewAspect, 0.5));
+                        vec3 linCenter = pow(max(preFilm, vec3(0.0)), vec3(2.2));
+                        float cLum = dot(linCenter, vec3(0.299, 0.587, 0.114));
+                        float wSum = 1.0 + max(0.0, cLum - 0.55) * 1.2;
+                        vec3 acc = linCenter * wSum;
+                        const float gAngle = 2.39996323;
+                        int tapCount = (uFastVideoPass > 0.5) ? 10 : 20;
+                        float invTaps = 1.0 / float(tapCount);
+                        for (int i = 1; i <= 20; i++) {
+                            if (i > tapCount) break;
+                            float fi = float(i);
+                            float r = sqrt(fi * invTaps) * rad;
+                            float ang = fi * gAngle;
+                            vec2 off = vec2(cos(ang), sin(ang)) * r * aspectScale;
+                            vec3 sRgb = texture(uCameraTex, clamp(vTexCoord + off, 0.002, 0.998)).rgb;
+                            vec3 sLin = pow(max(sRgb, vec3(0.0)), vec3(2.2));
+                            float sLum = dot(sLin, vec3(0.299, 0.587, 0.114));
+                            float w = 1.0 + max(0.0, sLum - 0.55) * 1.8;
+                            acc += sLin * w;
+                            wSum += w;
+                        }
+                        vec3 bokehRgb = pow(clamp(acc / wSum, 0.0, 1.0), vec3(1.0 / 2.2));
+                        preFilm = mix(preFilm, bokehRgb, smoothstep(0.008, 0.12, tsBlurAmt));
+                    }
+                }
+
+                // Instant 0ms Kelvin White Balance & Tint (skip expensive pow() completely when neutral 5500K!)
+                vec3 wbSrc = (uWbActive > 0.5) ? applyWhiteBalance(preFilm, uWbGains) : preFilm;
                 vec3 src = balanceDynamicRange(wbSrc, uSmartDr);
 
-                vec3 gradedA = sampleLut(uLutA, src);
-                vec3 gradedB = sampleLut(uLutB, src);
-                vec3 graded = mix(gradedA, gradedB, clamp(uLutMix, 0.0, 1.0));
+                // Skip redundant 2nd 3D LUT fetch when crossfade has completed (cuts 3D texture bandwidth in half!)
+                vec3 graded;
+                if (uLutMix >= 0.999) {
+                    graded = sampleLut(uLutB, src);
+                } else if (uLutMix <= 0.001) {
+                    graded = sampleLut(uLutA, src);
+                } else {
+                    graded = mix(sampleLut(uLutA, src), sampleLut(uLutB, src), uLutMix);
+                }
                 vec3 color = mix(src, graded, clamp(uStrength, 0.0, 1.0));
 
+                // 1:1 Apple Photographic Styles Palette (0ms live preview in viewfinder, video & Live Photo!)
+                if (uAppleActive > 0.5) {
+                    color = applyApplePalette(color);
+                }
+
+                if (uTiltShiftMode > 0) {
+                    float tsLum = dot(color, vec3(0.299, 0.587, 0.114));
+                    float tsMaxC = max(color.r, max(color.g, color.b));
+                    float tsMinC = min(color.r, min(color.g, color.b));
+                    float tsSat = (tsMaxC > 0.005) ? ((tsMaxC - tsMinC) / tsMaxC) : 0.0;
+                    float vib = 1.0 + 0.10 * uTiltShiftBlur * (1.0 - tsSat * 0.55);
+                    color = clamp(mix(vec3(tsLum), color, vib), 0.0, 1.0);
+                }
+
                 // Live 60fps Filmulator clarity & Black Pro-Mist / Gloam optical bloom + Film Halation
+                // On 4K60 encoder pass (uFastVideoPass > 0.5), uses single-ring 4-tap optics (~4x faster on Adreno!)
                 if (uBloomAmount > 0.02 || uClarity > 0.02 || uHalation > 0.02) {
-                    vec2 stepSmall = vec2(0.0055, 0.0055);
-                    vec2 stepWide = vec2(0.0155, 0.0155);
+                    vec2 stepSmall = vec2(0.0065, 0.0065);
                     vec3 s1 = texture(uCameraTex, vTexCoord + vec2(stepSmall.x, 0.0)).rgb;
                     vec3 s2 = texture(uCameraTex, vTexCoord - vec2(stepSmall.x, 0.0)).rgb;
                     vec3 s3 = texture(uCameraTex, vTexCoord + vec2(0.0, stepSmall.y)).rgb;
@@ -267,16 +431,20 @@ class FilmPreviewRenderer(
                     if (uClarity > 0.02) {
                         float lum = dot(color, vec3(0.299, 0.587, 0.114));
                         float midW = clamp(4.0 * lum * (1.0 - lum), 0.15, 1.0);
-                        vec3 nearWb = applyWhiteBalance(nearBlur, uWbGains);
+                        vec3 nearWb = (uWbActive > 0.5 && uFastVideoPass < 0.5) ? applyWhiteBalance(nearBlur, uWbGains) : nearBlur;
                         color = clamp(color + (wbSrc - nearWb) * uClarity * 0.42 * midW, 0.0, 1.0);
                     }
 
                     if (uBloomAmount > 0.02) {
-                        vec3 w1 = texture(uCameraTex, vTexCoord + vec2(stepWide.x, stepWide.y)).rgb;
-                        vec3 w2 = texture(uCameraTex, vTexCoord + vec2(-stepWide.x, stepWide.y)).rgb;
-                        vec3 w3 = texture(uCameraTex, vTexCoord + vec2(stepWide.x, -stepWide.y)).rgb;
-                        vec3 w4 = texture(uCameraTex, vTexCoord + vec2(-stepWide.x, -stepWide.y)).rgb;
-                        vec3 wideBlur = (nearBlur + (w1 + w2 + w3 + w4) * 0.25) * 0.5;
+                        vec3 wideBlur = nearBlur;
+                        if (uFastVideoPass < 0.5) {
+                            vec2 stepWide = vec2(0.0155, 0.0155);
+                            vec3 w1 = texture(uCameraTex, vTexCoord + vec2(stepWide.x, stepWide.y)).rgb;
+                            vec3 w2 = texture(uCameraTex, vTexCoord + vec2(-stepWide.x, stepWide.y)).rgb;
+                            vec3 w3 = texture(uCameraTex, vTexCoord + vec2(stepWide.x, -stepWide.y)).rgb;
+                            vec3 w4 = texture(uCameraTex, vTexCoord + vec2(-stepWide.x, -stepWide.y)).rgb;
+                            wideBlur = (nearBlur + (w1 + w2 + w3 + w4) * 0.25) * 0.5;
+                        }
                         float blLuma = dot(wideBlur, vec3(0.299, 0.587, 0.114));
                         float bMask = smoothstep(0.62, 1.0, blLuma);
                         vec3 glow = clamp(wideBlur * bMask * uBloomAmount * 0.55 * uBloomTint, 0.0, 0.78);
@@ -352,6 +520,10 @@ class FilmPreviewRenderer(
     private var uSmartDrLoc = -1
     private var uTimeLoc = -1
     private var uWbGainsLoc = -1
+    private var uWbActiveLoc = -1
+    private var uFastVideoPassLoc = -1
+    private var uEncoderRot90Loc = -1
+    private var uGateRectLoc = -1
     private var uBloomAmountLoc = -1
     private var uBloomTintLoc = -1
     private var uClarityLoc = -1
@@ -364,14 +536,46 @@ class FilmPreviewRenderer(
     private var uSnapshotTexLoc = -1
     private var uBridgeMixLoc = -1
     private var uBridgeSnapScaleLoc = -1
+    private var uBridgeUvScaleLoc = -1
     private var uBridgeVeilLoc = -1
     private var uSplitPixelXLoc = -1
+    private var uTiltShiftModeLoc = -1
+    private var uTiltShiftCenterLoc = -1
+    private var uTiltShiftWidthLoc = -1
+    private var uTiltShiftBlurLoc = -1
+    private var uViewAspectLoc = -1
+    private var uAppleActiveLoc = -1
+    private var uAppleToneColorLoc = -1
+    private var uAppleSkinLoc = -1
+    private var uAppleTintLoc = -1
+
+    @Volatile private var tiltShiftModeIndex: Int = 0
+    @Volatile private var tiltShiftCenterVal: Float = 0.50f
+    @Volatile private var tiltShiftWidthVal: Float = 0.22f
+    @Volatile private var tiltShiftBlurVal: Float = 0.72f
+    @Volatile private var gateRectLeftPx: Float = 0f
+    @Volatile private var gateRectTopPx: Float = 0f
+    @Volatile private var gateRectWidthPx: Float = 0f
+    @Volatile private var gateRectHeightPx: Float = 0f
+    @Volatile private var appleActiveFlag: Float = 0f
+    @Volatile private var appleGamma: Float = 1f
+    @Volatile private var appleColorVal: Float = 0f
+    @Volatile private var appleShadowLift: Float = 0f
+    @Volatile private var appleExtraContrast: Float = 1f
+    @Volatile private var appleSkinWarm: Float = 0f
+    @Volatile private var appleSkinRose: Float = 0f
+    @Volatile private var appleSkinLuma: Float = 0f
+    @Volatile private var appleMonoAmt: Float = 0f
+    @Volatile private var appleTintR: Float = 0f
+    @Volatile private var appleTintG: Float = 0f
+    @Volatile private var appleTintB: Float = 0f
 
     // Dual-Texture GPU Snapshot FBO for 0-stutter, 0-blur cross-sensor optical dissolve (14mm–200mm)
     private var bridgeSnapFboId = 0
     private var bridgeSnapTexId = 0
     private var bridgeSnapW = 0
     private var bridgeSnapH = 0
+    private var bridgeSnapRatio = 0f
     private var bridgeSnapValid = false
 
     private val focalBridgeLock = Any()
@@ -379,14 +583,18 @@ class FilmPreviewRenderer(
     private var focalPhaseStartMs: Long = 0L
     private var focalDirection: Float = 1f
     private var focalJumpStrength: Float = 1f
+    private var focalIsModeSwitch: Boolean = false
     private var focalNewLensReady: Boolean = false
     private var focalFramesAfterReady: Int = 0
     private var focalSnapPending: Boolean = false
     private var focalCrossfadeStartScale: Float = 1.0f
     private var focalCrossfadeStartVeil: Float = 0.34f
+    private var pendingCamW: Int = 0
+    private var pendingCamH: Int = 0
 
     private val texMatrix = FloatArray(16)
     private val rotMatrix = FloatArray(16)
+    private val encRotMatrix = FloatArray(16)
     private val identityMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
     private val lutUploadBuffer: ByteBuffer = ByteBuffer
         .allocateDirect(LutBaker.LUT_BYTES)
@@ -410,7 +618,7 @@ class FilmPreviewRenderer(
     private val recordLock = Any()
     private var activeRecorder: FilmVideoRecorder? = null
     private var recordEglSurface: EGLSurface = EGL14.EGL_NO_SURFACE
-    private var pendingStopCallback: ((File?, Long) -> Unit)? = null
+    private var pendingStopCallback: ((VideoRecordingResult?) -> Unit)? = null
     @Volatile private var recordingCropFactor: Float = 1.0f
 
     // Instant ungraded raw-sensor FBO snapshot request (for 12-bit RAW DNG before/after compare!)
@@ -459,6 +667,50 @@ class FilmPreviewRenderer(
         requestRenderCallback()
     }
 
+    fun updateTiltShift(modeIndex: Int, center: Float, width: Float, blur: Float) {
+        tiltShiftModeIndex = modeIndex.coerceIn(0, 3)
+        tiltShiftCenterVal = center.coerceIn(0.15f, 0.85f)
+        tiltShiftWidthVal = width.coerceIn(0.08f, 0.42f)
+        tiltShiftBlurVal = blur.coerceIn(0.25f, 1.0f)
+        requestRenderCallback()
+    }
+
+    /**
+     * Updates the exact visible rounded viewfinder rectangle inside GLSurfaceView (in top-left Compose px)
+     * so Tilt-Shift optical focus coordinates match the visible top & bottom edges 100% symmetrically!
+     */
+    fun updateViewfinderGateRect(leftPx: Float, topPx: Float, widthPx: Float, heightPx: Float) {
+        if (widthPx > 10f && heightPx > 10f) {
+            gateRectLeftPx = leftPx
+            gateRectTopPx = topPx
+            gateRectWidthPx = widthPx
+            gateRectHeightPx = heightPx
+            requestRenderCallback()
+        }
+    }
+
+    fun updateApplePalette(
+        preset: app.spektracam.model.AppleStylePreset,
+        tone: Float,
+        color: Float,
+        palette: Float
+    ) {
+        val p = app.spektracam.engine.ApplePaletteEngine.resolve(preset, tone, color, palette)
+        appleActiveFlag = if (p.active) 1f else 0f
+        appleGamma = Math.pow(2.0, (-p.tone * 0.62).toDouble()).toFloat()
+        appleColorVal = p.color
+        appleShadowLift = p.shadowLift + maxOf(0f, p.tone) * 0.045f
+        appleExtraContrast = (1.0f + p.midContrast - p.tone * 0.14f).coerceIn(0.68f, 1.55f)
+        appleSkinWarm = p.skinWarmShift
+        appleSkinRose = p.skinRoseShift
+        appleSkinLuma = p.skinLumaLift
+        appleMonoAmt = p.monoAmount
+        appleTintR = p.globalTintR
+        appleTintG = p.globalTintG
+        appleTintB = p.globalTintB
+        requestRenderCallback()
+    }
+
     fun updateLut(lutBytes: ByteArray) {
         if (lutBytes.size != LutBaker.LUT_BYTES) return
         pendingLutBytes = lutBytes
@@ -503,6 +755,36 @@ class FilmPreviewRenderer(
 
     fun setCameraBufferSize(width: Int, height: Int) {
         if (width > 0 && height > 0) {
+            synchronized(focalBridgeLock) {
+                pendingCamW = 0
+                pendingCamH = 0
+            }
+            camWidth = width
+            camHeight = height
+            requestRenderCallback()
+        }
+    }
+
+    /**
+     * Defers camera aspect-ratio commits whenever a Photo<->Video or lens handoff bridge is active!
+     * Without this, Camera2Controller's createSession() updates camWidth/camHeight ~300ms BEFORE
+     * the new 16:9 or 4:3 buffer arrives, causing a jarring horizontal/vertical squish glitch!
+     */
+    fun setDeferredCameraBufferSize(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        val defer: Boolean
+        synchronized(focalBridgeLock) {
+            if (focalPhase != 0) {
+                pendingCamW = width
+                pendingCamH = height
+                defer = true
+            } else {
+                pendingCamW = 0
+                pendingCamH = 0
+                defer = false
+            }
+        }
+        if (!defer) {
             camWidth = width
             camHeight = height
             requestRenderCallback()
@@ -536,6 +818,7 @@ class FilmPreviewRenderer(
         synchronized(focalBridgeLock) {
             focalDirection = if (toMm >= fromMm) 1f else -1f
             focalJumpStrength = strength
+            focalIsModeSwitch = false
             // If already mid-transition on a rapid double-tap, keep existing valid snapshot to avoid capturing dark frame!
             focalSnapPending = (focalPhase == 0) || !bridgeSnapValid
             focalPhase = 1
@@ -544,6 +827,28 @@ class FilmPreviewRenderer(
             focalFramesAfterReady = 0
             focalCrossfadeStartScale = 1.0f
             focalCrossfadeStartVeil = 0.34f
+        }
+        requestRenderCallback()
+    }
+
+    /**
+     * Silky zero-squish GPU snapshot cross-dissolve for Photo/Live <-> Video mode switches
+     * where the Camera2 preview buffer swaps between 4:3 (photo) and 16:9 (video).
+     * Holds the crisp outgoing frame undistorted while Camera2 reconfigures, commits the new
+     * aspect ratio atomically on the first settled live frame, and crossfades smoothly over 190ms!
+     */
+    fun startModeSwitchBridge() {
+        synchronized(focalBridgeLock) {
+            focalDirection = 0f
+            focalJumpStrength = 0f
+            focalIsModeSwitch = true
+            focalSnapPending = (focalPhase == 0) || !bridgeSnapValid
+            focalPhase = 1
+            focalPhaseStartMs = SystemClock.uptimeMillis()
+            focalNewLensReady = false
+            focalFramesAfterReady = 0
+            focalCrossfadeStartScale = 1.0f
+            focalCrossfadeStartVeil = 0.14f
         }
         requestRenderCallback()
     }
@@ -619,6 +924,7 @@ class FilmPreviewRenderer(
             GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP, 0, 4)
             GLES30.glDisableVertexAttribArray(0)
             GLES30.glDisableVertexAttribArray(1)
+            bridgeSnapRatio = camDisplayW.toFloat() / camDisplayH.toFloat().coerceAtLeast(1f)
             bridgeSnapValid = true
         }.onFailure {
             bridgeSnapValid = false
@@ -632,7 +938,17 @@ class FilmPreviewRenderer(
         camDisplayW: Int,
         camDisplayH: Int
     ): BridgeRenderState {
-        if (focalPhase == 0) return BridgeRenderState()
+        if (focalPhase == 0) {
+            synchronized(focalBridgeLock) {
+                if (pendingCamW > 0 && pendingCamH > 0) {
+                    camWidth = pendingCamW
+                    camHeight = pendingCamH
+                    pendingCamW = 0
+                    pendingCamH = 0
+                }
+            }
+            return BridgeRenderState()
+        }
 
         val needSnap: Boolean
         synchronized(focalBridgeLock) {
@@ -653,21 +969,32 @@ class FilmPreviewRenderer(
                     val departT = (elapsed / 150f).coerceIn(0f, 1f)
                     val inv = 1f - departT
                     val eased = 1f - inv * inv * inv
-                    val snapScale = if (focalDirection > 0f) {
-                        1.0f + (0.20f * focalJumpStrength) * eased
-                    } else {
-                        1.0f - (0.09f * focalJumpStrength) * eased
+                    val snapScale = when {
+                        focalIsModeSwitch -> 1.0f
+                        focalDirection > 0f -> 1.0f + (0.20f * focalJumpStrength) * eased
+                        else -> 1.0f - (0.09f * focalJumpStrength) * eased
                     }
-                    val veil = (0.36f * eased).coerceIn(0f, 0.36f)
+                    val veil = if (focalIsModeSwitch) {
+                        (0.14f * eased).coerceIn(0f, 0.14f)
+                    } else {
+                        (0.36f * eased).coerceIn(0f, 0.36f)
+                    }
                     if (focalNewLensReady && gotNewFrame) {
                         focalFramesAfterReady++
                     }
-                    // Wait for 2 fresh frames from new physical sensor so AE/AWB is clean before cross-dissolve!
-                    if ((focalNewLensReady && focalFramesAfterReady >= 2 && elapsed >= 65L) || elapsed >= 340L) {
+                    // Wait for 2 fresh frames from new physical sensor / video stream so aspect & AE match 100%!
+                    val minHoldMs = if (focalIsModeSwitch) 55L else 65L
+                    if ((focalNewLensReady && focalFramesAfterReady >= 2 && elapsed >= minHoldMs) || elapsed >= 360L) {
+                        if (pendingCamW > 0 && pendingCamH > 0) {
+                            camWidth = pendingCamW
+                            camHeight = pendingCamH
+                            pendingCamW = 0
+                            pendingCamH = 0
+                        }
                         focalPhase = 2
                         focalPhaseStartMs = now
                         focalCrossfadeStartScale = snapScale
-                        focalCrossfadeStartVeil = veil.coerceAtLeast(0.24f)
+                        focalCrossfadeStartVeil = if (focalIsModeSwitch) veil else veil.coerceAtLeast(0.24f)
                     }
                     needMoreFrames = true
                     result = BridgeRenderState(
@@ -679,24 +1006,31 @@ class FilmPreviewRenderer(
                 }
                 2 -> {
                     val elapsed = (now - focalPhaseStartMs).coerceAtLeast(0L)
-                    val duration = 220f
+                    val duration = if (focalIsModeSwitch) 190f else 220f
                     val t = (elapsed / duration).coerceIn(0f, 1f)
                     val inv = 1f - t
                     val eased = 1f - inv * inv * inv
                     val rem = 1f - eased
-                    val liveZoom = if (focalDirection < 0f) {
+                    val liveZoom = if (!focalIsModeSwitch && focalDirection < 0f) {
                         1.0f + (0.26f * focalJumpStrength) * rem
                     } else {
                         1.0f
                     }
-                    val outSnapScale = if (focalDirection > 0f) {
-                        focalCrossfadeStartScale + (0.12f * focalJumpStrength) * eased
-                    } else {
-                        (focalCrossfadeStartScale - 0.05f * eased).coerceAtLeast(0.82f)
+                    val outSnapScale = when {
+                        focalIsModeSwitch -> 1.0f
+                        focalDirection > 0f -> focalCrossfadeStartScale + (0.12f * focalJumpStrength) * eased
+                        else -> (focalCrossfadeStartScale - 0.05f * eased).coerceAtLeast(0.82f)
                     }
                     val veil = (focalCrossfadeStartVeil * rem).coerceIn(0f, 0.44f)
                     if (t >= 1f) {
                         focalPhase = 0
+                        focalIsModeSwitch = false
+                        if (pendingCamW > 0 && pendingCamH > 0) {
+                            camWidth = pendingCamW
+                            camHeight = pendingCamH
+                            pendingCamW = 0
+                            pendingCamH = 0
+                        }
                         needMoreFrames = false
                         result = BridgeRenderState()
                     } else {
@@ -742,7 +1076,10 @@ class FilmPreviewRenderer(
         maxEdge: Int = 1920,
         bitrate: Int = 12_000_000,
         fps: Int = 30,
-        enableAudio: Boolean = false
+        codec: app.spektracam.model.VideoCodecFormat = app.spektracam.model.VideoCodecFormat.HEVC,
+        enableAudio: Boolean = false,
+        locationLat: Float? = null,
+        locationLon: Float? = null
     ): Boolean {
         val ratio = targetAspectRatio.coerceIn(0.45f, 2.8f)
         val rawW: Int
@@ -763,7 +1100,10 @@ class FilmPreviewRenderer(
             requestedHeight = recH,
             requestedBitrate = bitrate,
             requestedFps = fps,
-            enableAudio = enableAudio
+            requestedCodec = codec,
+            enableAudio = enableAudio,
+            locationLat = locationLat,
+            locationLon = locationLon
         )
         if (!rec.start()) return false
         synchronized(recordLock) {
@@ -775,15 +1115,21 @@ class FilmPreviewRenderer(
         return true
     }
 
-    fun stopGpuRecording(onFinished: (File?, Long) -> Unit) {
+    fun stopGpuRecordingWithMetrics(onFinished: (VideoRecordingResult?) -> Unit) {
         synchronized(recordLock) {
             if (activeRecorder == null) {
-                onFinished(null, 0L)
+                onFinished(null)
                 return
             }
             pendingStopCallback = onFinished
         }
         requestRenderCallback()
+    }
+
+    fun stopGpuRecording(onFinished: (File?, Long) -> Unit) {
+        stopGpuRecordingWithMetrics { res ->
+            onFinished(res?.file, res?.durationMs ?: 0L)
+        }
     }
 
     fun isRecordingActive(): Boolean = synchronized(recordLock) { activeRecorder != null && pendingStopCallback == null }
@@ -809,6 +1155,10 @@ class FilmPreviewRenderer(
         uSmartDrLoc = GLES30.glGetUniformLocation(program, "uSmartDr")
         uTimeLoc = GLES30.glGetUniformLocation(program, "uTime")
         uWbGainsLoc = GLES30.glGetUniformLocation(program, "uWbGains")
+        uWbActiveLoc = GLES30.glGetUniformLocation(program, "uWbActive")
+        uFastVideoPassLoc = GLES30.glGetUniformLocation(program, "uFastVideoPass")
+        uEncoderRot90Loc = GLES30.glGetUniformLocation(program, "uEncoderRot90")
+        uGateRectLoc = GLES30.glGetUniformLocation(program, "uGateRect")
         uBloomAmountLoc = GLES30.glGetUniformLocation(program, "uBloomAmount")
         uBloomTintLoc = GLES30.glGetUniformLocation(program, "uBloomTint")
         uClarityLoc = GLES30.glGetUniformLocation(program, "uClarity")
@@ -821,8 +1171,18 @@ class FilmPreviewRenderer(
         uSnapshotTexLoc = GLES30.glGetUniformLocation(program, "uSnapshotTex")
         uBridgeMixLoc = GLES30.glGetUniformLocation(program, "uBridgeMix")
         uBridgeSnapScaleLoc = GLES30.glGetUniformLocation(program, "uBridgeSnapScale")
+        uBridgeUvScaleLoc = GLES30.glGetUniformLocation(program, "uBridgeUvScale")
         uBridgeVeilLoc = GLES30.glGetUniformLocation(program, "uBridgeVeil")
         uSplitPixelXLoc = GLES30.glGetUniformLocation(program, "uSplitPixelX")
+        uTiltShiftModeLoc = GLES30.glGetUniformLocation(program, "uTiltShiftMode")
+        uTiltShiftCenterLoc = GLES30.glGetUniformLocation(program, "uTiltShiftCenter")
+        uTiltShiftWidthLoc = GLES30.glGetUniformLocation(program, "uTiltShiftWidth")
+        uTiltShiftBlurLoc = GLES30.glGetUniformLocation(program, "uTiltShiftBlur")
+        uViewAspectLoc = GLES30.glGetUniformLocation(program, "uViewAspect")
+        uAppleActiveLoc = GLES30.glGetUniformLocation(program, "uAppleActive")
+        uAppleToneColorLoc = GLES30.glGetUniformLocation(program, "uAppleToneColor")
+        uAppleSkinLoc = GLES30.glGetUniformLocation(program, "uAppleSkin")
+        uAppleTintLoc = GLES30.glGetUniformLocation(program, "uAppleTint")
 
         val tex = IntArray(4)
         GLES30.glGenTextures(4, tex, 0)
@@ -871,10 +1231,12 @@ class FilmPreviewRenderer(
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         val st = surfaceTexture ?: return
         var gotNewFrame = false
+        var frameTimestampNs = 0L
         if (frameAvailable.compareAndSet(true, false)) {
             try {
                 st.updateTexImage()
                 st.getTransformMatrix(texMatrix)
+                frameTimestampNs = st.timestamp
                 gotNewFrame = true
             } catch (t: Throwable) {
                 Log.w(TAG, "updateTexImage failed: ${t.message}")
@@ -909,8 +1271,10 @@ class FilmPreviewRenderer(
             snapCb(bmp)
         }
 
-        val needMeter = highlightMeterEnabled && onHighlightMeterSample != null
-        val needHist = histogramEnabled && onHistogramSample != null
+        // Skip glReadPixels metering during active GPU recording to avoid 5-15ms GPU flush stalls at 4K 60fps!
+        val recordingNow = isRecordingActive()
+        val needMeter = !recordingNow && highlightMeterEnabled && onHighlightMeterSample != null
+        val needHist = !recordingNow && histogramEnabled && onHistogramSample != null
         if (gotNewFrame && (needMeter || needHist) && meterFboId != 0) {
             val now = SystemClock.uptimeMillis()
             val interval = if (needHist) 160L else METER_INTERVAL_MS
@@ -965,13 +1329,17 @@ class FilmPreviewRenderer(
             }
         }
 
-        // 1) Draw live display viewfinder pass (with dual-texture GPU snapshot crossfade + satin veil)
+        // 1) Draw live display viewfinder pass (with dual-texture GPU snapshot crossfade + atomic aspect commit)
         val bridge = computeFocalBridgeState(gotNewFrame, camDisplayW.roundToInt(), camDisplayH.roundToInt())
+        // Re-read camWidth/camHeight AFTER computeFocalBridgeState so atomic pendingCam commit takes effect immediately!
+        val postDispW = if (isLandscape) maxOf(camWidth, camHeight).toFloat() else minOf(camWidth, camHeight).toFloat()
+        val postDispH = if (isLandscape) minOf(camWidth, camHeight).toFloat() else maxOf(camWidth, camHeight).toFloat()
+        val postCamRatio = postDispW / postDispH.coerceAtLeast(1f)
         GLES30.glViewport(0, 0, viewWidth, viewHeight)
         drawFilmPass(
             targetW = viewWidth,
             targetH = viewHeight,
-            camRatio = camRatio,
+            camRatio = postCamRatio,
             mixFactor = mixFactor,
             cropZoom = bridge.liveCropZoom,
             bridgeMix = bridge.snapMix,
@@ -981,7 +1349,7 @@ class FilmPreviewRenderer(
         )
 
         // 2) Hardware GPU Video / Live Photo pass onto MediaCodec input EGLSurface!
-        processGpuRecordingStep(camRatio, mixFactor, gotNewFrame)
+        processGpuRecordingStep(postCamRatio, mixFactor, gotNewFrame, frameTimestampNs)
     }
 
     private fun drawFilmPass(
@@ -993,28 +1361,33 @@ class FilmPreviewRenderer(
         bridgeMix: Float = 0.0f,
         bridgeSnapScale: Float = 1.0f,
         bridgeVeil: Float = 0.0f,
-        allowSplitCompare: Boolean = false
+        allowSplitCompare: Boolean = false,
+        overrideRotMatrix: FloatArray? = null,
+        fastVideoPass: Boolean = false,
+        encoderRot90: Boolean = false
     ) {
         val viewRatio = targetW.toFloat() / targetH.toFloat().coerceAtLeast(1f)
+        val effCamRatio = if (encoderRot90) (1f / camRatio.coerceAtLeast(0.25f)) else camRatio
         val baseScaleX: Float
         val baseScaleY: Float
-        if (camRatio > viewRatio) {
-            baseScaleX = camRatio / viewRatio
+        if (effCamRatio > viewRatio) {
+            baseScaleX = effCamRatio / viewRatio
             baseScaleY = 1f
         } else {
             baseScaleX = 1f
-            baseScaleY = viewRatio / camRatio
+            baseScaleY = viewRatio / effCamRatio
         }
         val scaleX = baseScaleX * cropZoom
         val scaleY = baseScaleY * cropZoom
 
         val ghostRatio = ghostImgWidth.toFloat() / ghostImgHeight.toFloat().coerceAtLeast(1f)
-        val ghostScaleX = if (ghostRatio > camRatio) camRatio / ghostRatio else 1f
-        val ghostScaleY = if (ghostRatio < camRatio) ghostRatio / camRatio else 1f
-        val wb = OpenDrtCameraEngine.computeKelvinGains(warmth, tint)
+        val ghostScaleX = if (ghostRatio > effCamRatio) effCamRatio / ghostRatio else 1f
+        val ghostScaleY = if (ghostRatio < effCamRatio) ghostRatio / effCamRatio else 1f
+        val wbActive = abs(warmth) > 0.015f || abs(tint) > 0.015f
+        val wb = if (wbActive) OpenDrtCameraEngine.computeKelvinGains(warmth, tint) else floatArrayOf(1f, 1f, 1f)
 
         GLES30.glUseProgram(program)
-        GLES30.glUniformMatrix4fv(uRotMatrixLoc, 1, false, rotMatrix, 0)
+        GLES30.glUniformMatrix4fv(uRotMatrixLoc, 1, false, overrideRotMatrix ?: rotMatrix, 0)
         GLES30.glUniformMatrix4fv(uTexMatrixLoc, 1, false, texMatrix, 0)
         GLES30.glUniform2f(uScaleLoc, scaleX, scaleY)
         GLES30.glUniform1f(uLutMixLoc, mixFactor)
@@ -1024,6 +1397,15 @@ class FilmPreviewRenderer(
         GLES30.glUniform1f(uSmartDrLoc, smartDrAmount)
         GLES30.glUniform1f(uTimeLoc, (SystemClock.uptimeMillis() % 10000L) / 1000f)
         GLES30.glUniform3f(uWbGainsLoc, wb[0], wb[1], wb[2])
+        GLES30.glUniform1f(uWbActiveLoc, if (wbActive) 1f else 0f)
+        GLES30.glUniform1f(uFastVideoPassLoc, if (fastVideoPass) 1f else 0f)
+        GLES30.glUniform1f(uEncoderRot90Loc, if (encoderRot90) 1f else 0f)
+        if (allowSplitCompare && gateRectWidthPx > 10f && gateRectHeightPx > 10f) {
+            val glBottom = (targetH.toFloat() - (gateRectTopPx + gateRectHeightPx)).coerceAtLeast(0f)
+            GLES30.glUniform4f(uGateRectLoc, gateRectLeftPx, glBottom, gateRectWidthPx, gateRectHeightPx)
+        } else {
+            GLES30.glUniform4f(uGateRectLoc, 0f, 0f, targetW.toFloat(), targetH.toFloat())
+        }
         GLES30.glUniform1f(uBloomAmountLoc, bloomAmount)
         GLES30.glUniform3f(uBloomTintLoc, bloomTintR, bloomTintG, bloomTintB)
         GLES30.glUniform1f(uClarityLoc, clarityAmount)
@@ -1033,13 +1415,34 @@ class FilmPreviewRenderer(
         GLES30.glUniform1f(uGhostFlipXLoc, if (doubleExposureFlipX) 1f else 0f)
         GLES30.glUniform2f(uGhostUvScaleLoc, ghostScaleX, ghostScaleY)
         GLES30.glUniform1f(uCropZoomLoc, cropZoom)
+        val snapUvScaleX: Float
+        val snapUvScaleY: Float
+        if (bridgeMix > 0.001f && bridgeSnapRatio > 0.1f) {
+            val oldBaseScaleX = if (bridgeSnapRatio > viewRatio) bridgeSnapRatio / viewRatio else 1f
+            val oldBaseScaleY = if (bridgeSnapRatio > viewRatio) 1f else viewRatio / bridgeSnapRatio
+            snapUvScaleX = baseScaleX / oldBaseScaleX
+            snapUvScaleY = baseScaleY / oldBaseScaleY
+        } else {
+            snapUvScaleX = 1f
+            snapUvScaleY = 1f
+        }
         GLES30.glUniform1f(uBridgeMixLoc, bridgeMix)
         GLES30.glUniform1f(uBridgeSnapScaleLoc, bridgeSnapScale)
+        GLES30.glUniform2f(uBridgeUvScaleLoc, snapUvScaleX, snapUvScaleY)
         GLES30.glUniform1f(uBridgeVeilLoc, bridgeVeil)
         val splitPx = if (allowSplitCompare && splitCompareEnabled) {
             (splitCompareStageX * targetW.toFloat()).coerceIn(1f, (targetW - 1).coerceAtLeast(1).toFloat())
         } else -1.0f
         GLES30.glUniform1f(uSplitPixelXLoc, splitPx)
+        GLES30.glUniform1i(uTiltShiftModeLoc, tiltShiftModeIndex)
+        GLES30.glUniform1f(uTiltShiftCenterLoc, tiltShiftCenterVal)
+        GLES30.glUniform1f(uTiltShiftWidthLoc, tiltShiftWidthVal)
+        GLES30.glUniform1f(uTiltShiftBlurLoc, tiltShiftBlurVal)
+        GLES30.glUniform1f(uViewAspectLoc, viewRatio)
+        GLES30.glUniform1f(uAppleActiveLoc, appleActiveFlag)
+        GLES30.glUniform4f(uAppleToneColorLoc, appleGamma, appleColorVal, appleShadowLift, appleExtraContrast)
+        GLES30.glUniform4f(uAppleSkinLoc, appleSkinWarm, appleSkinRose, appleSkinLuma, appleMonoAmt)
+        GLES30.glUniform3f(uAppleTintLoc, appleTintR, appleTintG, appleTintB)
 
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexId)
@@ -1075,9 +1478,14 @@ class FilmPreviewRenderer(
         GLES30.glDisableVertexAttribArray(1)
     }
 
-    private fun processGpuRecordingStep(camRatio: Float, mixFactor: Float, gotNewFrame: Boolean) {
+    private fun processGpuRecordingStep(
+        camRatio: Float,
+        mixFactor: Float,
+        gotNewFrame: Boolean,
+        sensorTimestampNs: Long
+    ) {
         val recorder: FilmVideoRecorder?
-        val stopCb: ((File?, Long) -> Unit)?
+        val stopCb: ((VideoRecordingResult?) -> Unit)?
         val crop: Float
         synchronized(recordLock) {
             recorder = activeRecorder
@@ -1088,13 +1496,12 @@ class FilmPreviewRenderer(
 
         if (stopCb != null) {
             destroyRecordEglSurface()
-            val dur = recorder.finishAndRelease()
-            val outFile = if (dur > 0L) recorder.outputFile else null
+            val result = recorder.finishAndReleaseWithMetrics()
             synchronized(recordLock) {
                 activeRecorder = null
                 pendingStopCallback = null
             }
-            stopCb(outFile, dur)
+            stopCb(result)
             return
         }
 
@@ -1110,7 +1517,7 @@ class FilmPreviewRenderer(
             recordEglSurface = EGL14.eglCreateWindowSurface(eglDisplay, cfg, surf, attribs, 0)
             if (recordEglSurface == EGL14.EGL_NO_SURFACE) {
                 AppLogger.e(TAG, "eglCreateWindowSurface failed err=0x${Integer.toHexString(EGL14.eglGetError())}")
-                val dur = recorder.finishAndRelease()
+                recorder.finishAndReleaseWithMetrics()
                 synchronized(recordLock) {
                     activeRecorder = null
                 }
@@ -1122,18 +1529,39 @@ class FilmPreviewRenderer(
         val prevRead = EGL14.eglGetCurrentSurface(EGL14.EGL_READ)
         try {
             if (EGL14.eglMakeCurrent(eglDisplay, recordEglSurface, recordEglSurface, eglContext)) {
-                GLES30.glViewport(0, 0, recorder.width, recorder.height)
+                val encW = recorder.width
+                val encH = recorder.height
+                val rot90 = recorder.encoderNeedsRotate90
+                val isHighResFast = encW.toLong() * encH.toLong() >= 3_500_000L
+                val mat: FloatArray? = if (rot90) {
+                    // Rotate +90° CCW into landscape VPU buffer; MediaMuxer orientationHint=90° CW plays it 100% upright!
+                    Matrix.setIdentityM(encRotMatrix, 0)
+                    Matrix.rotateM(encRotMatrix, 0, 90f, 0f, 0f, 1f)
+                    val tmp = FloatArray(16)
+                    Matrix.multiplyMM(tmp, 0, encRotMatrix, 0, rotMatrix, 0)
+                    System.arraycopy(tmp, 0, encRotMatrix, 0, 16)
+                    encRotMatrix
+                } else null
+
+                GLES30.glViewport(0, 0, encW, encH)
                 GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
                 drawFilmPass(
-                    targetW = recorder.width,
-                    targetH = recorder.height,
+                    targetW = encW,
+                    targetH = encH,
                     camRatio = camRatio,
                     mixFactor = mixFactor,
-                    cropZoom = crop
+                    cropZoom = crop,
+                    overrideRotMatrix = mat,
+                    fastVideoPass = isHighResFast,
+                    encoderRot90 = rot90
                 )
-                EGLExt.eglPresentationTimeANDROID(eglDisplay, recordEglSurface, recorder.nextPresentationTimeNs())
+                EGLExt.eglPresentationTimeANDROID(
+                    eglDisplay,
+                    recordEglSurface,
+                    recorder.nextPresentationTimeNs(sensorTimestampNs)
+                )
                 EGL14.eglSwapBuffers(eglDisplay, recordEglSurface)
-                recorder.drainVideo(endOfStream = false)
+                // MediaCodec output draining & MP4 muxing runs asynchronously on FilmVideoRecorder.videoDrainThread!
             }
         } catch (t: Throwable) {
             AppLogger.w(TAG, "GPU recording frame draw error: ${t.message}")

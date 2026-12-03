@@ -22,9 +22,12 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -81,6 +84,7 @@ import app.spektracam.ui.sheets.FilmCatalogSheet
 import app.spektracam.ui.sheets.RecipeSheet
 import app.spektracam.ui.theme.CamColors
 import app.spektracam.ui.theme.SpektraCamTheme
+import app.spektracam.ui.util.RefreshRateHelper
 import app.spektracam.util.AppLogger
 
 class MainActivity : ComponentActivity() {
@@ -103,6 +107,7 @@ class MainActivity : ComponentActivity() {
                 window.attributes = lp
             }
         }
+        requestMaxDisplayRefreshRate()
         setContent {
             SpektraCamTheme {
                 val landscapeEnabled by viewModel.landscapeEnabled.collectAsState()
@@ -128,11 +133,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        requestMaxDisplayRefreshRate()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) requestMaxDisplayRefreshRate()
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        requestMaxDisplayRefreshRate()
         runCatching {
             viewModel.updateDisplayRotation(safeDisplayRotation())
         }
+    }
+
+    /**
+     * Unlocks native 120Hz / 144Hz UI refresh rate on ColorOS (OPPO/OnePlus/Realme), HyperOS (Xiaomi),
+     * OriginOS (vivo), and OneUI (Samsung) where camera apps with a 30fps GLSurfaceView are otherwise
+     * down-throttled to 60Hz by the OS LTPO frame-rate governor!
+     */
+    private fun requestMaxDisplayRefreshRate() {
+        RefreshRateHelper.applyHighRefreshRateToWindow(window)
     }
 
     @Suppress("DEPRECATION")
@@ -200,6 +225,14 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
         viewModel.captureShutter(hasAudioPermission = granted)
     }
 
+    val locationPermLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        viewModel.setLocationTagEnabled(granted)
+    }
+
     val pickDeFirstLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
@@ -248,6 +281,10 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     val shootingMode by viewModel.shootingMode.collectAsState()
     val videoResolution by viewModel.videoResolution.collectAsState()
     val videoFrameRate by viewModel.videoFrameRate.collectAsState()
+    val videoCodecFormat by viewModel.videoCodecFormat.collectAsState()
+    val videoBitratePreset by viewModel.videoBitratePreset.collectAsState()
+    val videoCustomBitrateMbps by viewModel.videoCustomBitrateMbps.collectAsState()
+    val maxHardwareVideoBitrateMbps by viewModel.maxHardwareVideoBitrateMbps.collectAsState()
     val isRecordingVideo by viewModel.isRecordingVideo.collectAsState()
     val recordingElapsedMs by viewModel.recordingElapsedMs.collectAsState()
     val isCapturingLivePhoto by viewModel.isCapturingLivePhoto.collectAsState()
@@ -260,10 +297,13 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     val showOnboarding by viewModel.showOnboarding.collectAsState()
     val showWhatsNew by viewModel.showWhatsNew.collectAsState()
     val favoriteStockUids by viewModel.favoriteStockUids.collectAsState()
+    val recentStockUids by viewModel.recentStockUids.collectAsState()
+    val catalogMemory by viewModel.catalogMemory.collectAsState()
     val shutterTimer by viewModel.shutterTimer.collectAsState()
     val timerCountdownRemaining by viewModel.timerCountdownRemaining.collectAsState()
     val horizonLevelEnabled by viewModel.horizonLevelEnabled.collectAsState()
     val horizonLevelState by viewModel.horizonLevelState.collectAsState()
+    val locationTagEnabled by viewModel.locationTagEnabled.collectAsState()
     val gridEnabled by viewModel.gridEnabled.collectAsState()
     val splitCompareEnabled by viewModel.splitCompareEnabled.collectAsState()
     val splitComparePosition by viewModel.splitComparePosition.collectAsState()
@@ -285,6 +325,20 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     var showCatalogSheet by remember { mutableStateOf(false) }
     var showRecipeSheet by remember { mutableStateOf(false) }
     var showDoubleExposureStudio by remember { mutableStateOf(false) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
+
+    // Unlock TRUE 120Hz/144Hz across ALL OEM ROMs (ColorOS/HyperOS/OriginOS/OneUI):
+    // While opaque overlays (Settings, 119-roll Film Catalog, Gallery, 120fps Photo Editor, Guide, Logs)
+    // cover the viewfinder, release CameraDevice so Android's CameraServiceProxy lifts its 60Hz cap!
+    val highRefreshOverlayCoveringCamera = screen != AppScreen.CAMERA ||
+        showSettingsSheet ||
+        showCatalogSheet ||
+        showDoubleExposureStudio
+    LaunchedEffect(highRefreshOverlayCoveringCamera, hasCameraPerm) {
+        if (hasCameraPerm) {
+            viewModel.setHighRefreshUiCoveringCamera(highRefreshOverlayCoveringCamera)
+        }
+    }
     var askedAudioOnce by remember { mutableStateOf(false) }
     var lastOverlayScreen by remember { mutableStateOf(AppScreen.GALLERY) }
     val onboardingTargets = rememberOnboardingTargetsState()
@@ -306,13 +360,13 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     }
 
     // Keep live runtime snapshot synced for the Diagnostic Center
-    LaunchedEffect(activeStock, recipe, shootingMode, videoResolution, videoFrameRate, hw.activeLensId, hw.flashMode, uiStyle, framelineEnabled, doubleExposure.enabled, histogramEnabled) {
+    LaunchedEffect(activeStock, recipe, shootingMode, videoResolution, videoFrameRate, videoCodecFormat, hw.activeLensId, hw.flashMode, uiStyle, framelineEnabled, doubleExposure.enabled, histogramEnabled) {
         AppLogger.setRuntimeSnapshot(
             "界面=${uiStyle.label} | 模式=${shootingMode.label} | 风格=${activeStock?.name ?: "-"} (${activeStock?.engine?.displayName ?: "-"}) " +
                 "| 画幅=${recipe.gate.shortLabel} | 底片=${recipe.captureMode.shortLabel} | 高光A=${recipe.smartExposureEnabled} " +
                 "| 白框=${recipe.whiteBorderEnabled} | 直方图=$histogramEnabled | 镜头=${hw.activeLensId} | 闪光=${hw.flashMode.label} " +
                 "| 线框=${if (framelineEnabled) "${framelineFocalMm}mm" else "关"} | 重曝=${doubleExposure.enabled} " +
-                "| 视频=${videoResolution.label}@${videoFrameRate.fps}fps"
+                "| 视频=${videoCodecFormat.shortLabel} ${videoResolution.label}@${videoFrameRate.fps}fps"
         )
     }
 
@@ -372,7 +426,7 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
         } else {
             // 1) Persistent Seamless Unified Camera Screen:
             // Keeps GLSurfaceView + Camera2 hot across Minimal <-> Retro AND Gallery/Guide/Logs transitions!
-            val cameraCallbacks = remember(viewModel, onCaptureAction, onToggleRebate, onCycleDateStamp, onPickSystemFirstForDe) {
+            val cameraCallbacks = remember(viewModel, onCaptureAction, onToggleRebate, onCycleDateStamp, onPickSystemFirstForDe, locationPermLauncher) {
                 UnifiedCameraCallbacks(
                     onRendererCreated = viewModel::attachRenderer,
                     onSurfaceTextureReady = viewModel::onSurfaceTextureReady,
@@ -386,6 +440,9 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                     onSelectLiveDurationSec = viewModel::setLivePhotoDurationSec,
                     onSelectVideoResolution = viewModel::setVideoResolution,
                     onSelectVideoFrameRate = viewModel::setVideoFrameRate,
+                    onSelectVideoCodec = viewModel::setVideoCodecFormat,
+                    onSelectVideoBitratePreset = viewModel::setVideoBitratePreset,
+                    onSetVideoCustomBitrateMbps = viewModel::setVideoCustomBitrateMbps,
                     onCycleVideoResolution = viewModel::cycleVideoSpecQuick,
                     onCycleVideoFrameRate = viewModel::cycleVideoFpsQuick,
                     onToggleUiStyle = viewModel::toggleUiStyle,
@@ -400,6 +457,20 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                     onToggleDoubleExposure = viewModel::toggleDoubleExposureMode,
                     onToggleHistogram = viewModel::toggleHistogramEnabled,
                     onToggleHorizonLevel = viewModel::toggleHorizonLevel,
+                    onToggleLocationTag = {
+                        if (viewModel.locationTagEnabled.value) {
+                            viewModel.setLocationTagEnabled(false)
+                        } else if (viewModel.hasLocationPermission()) {
+                            viewModel.setLocationTagEnabled(true)
+                        } else {
+                            locationPermLauncher.launch(
+                                arrayOf(
+                                    Manifest.permission.ACCESS_FINE_LOCATION,
+                                    Manifest.permission.ACCESS_COARSE_LOCATION
+                                )
+                            )
+                        }
+                    },
                     onToggleGrid = viewModel::toggleGridEnabled,
                     onToggleSplitCompare = viewModel::toggleSplitCompare,
                     onSplitComparePositionChange = viewModel::updateSplitComparePosition,
@@ -424,6 +495,15 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                     onSetWarmth = viewModel::setWarmth,
                     onSetTint = viewModel::setTint,
                     onResetWhiteBalance = viewModel::resetWhiteBalance,
+                    onSetTiltShiftMode = viewModel::setTiltShiftMode,
+                    onSetTiltShiftCenter = viewModel::setTiltShiftCenter,
+                    onSetTiltShiftBandWidth = viewModel::setTiltShiftBandWidth,
+                    onSetTiltShiftBlur = viewModel::setTiltShiftBlur,
+                    onSelectAppleStylePreset = viewModel::selectAppleStylePreset,
+                    onUpdateAppleToneColor = viewModel::updateAppleToneColor,
+                    onUpdateApplePalette = viewModel::updateApplePaletteStrength,
+                    onResetApplePalette = viewModel::resetApplePalette,
+                    onSettingsSheetVisibleChanged = { showSettingsSheet = it },
                     onToggleRebate = onToggleRebate,
                     onSelectRebateStyle = viewModel::setRebateStyle,
                     onCycleDateStamp = onCycleDateStamp,
@@ -452,6 +532,10 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                     shootingMode = shootingMode,
                     videoResolution = videoResolution,
                     videoFrameRate = videoFrameRate,
+                    videoCodecFormat = videoCodecFormat,
+                    videoBitratePreset = videoBitratePreset,
+                    videoCustomBitrateMbps = videoCustomBitrateMbps,
+                    maxHardwareVideoBitrateMbps = maxHardwareVideoBitrateMbps,
                     isRecordingVideo = isRecordingVideo,
                     recordingElapsedMs = recordingElapsedMs,
                     isCapturingLivePhoto = isCapturingLivePhoto,
@@ -463,12 +547,14 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                     histogramData = histogramData,
                     horizonLevelEnabled = horizonLevelEnabled,
                     horizonLevelState = horizonLevelState,
+                    locationTagEnabled = locationTagEnabled,
                     gridEnabled = gridEnabled,
                     splitCompareEnabled = splitCompareEnabled,
                     splitComparePosition = splitComparePosition,
                     shutterTimer = shutterTimer,
                     timerCountdownRemaining = timerCountdownRemaining,
                     favoriteStockUids = favoriteStockUids,
+                    recentStockUids = recentStockUids,
                     onboardingTargets = onboardingTargets,
                     updateCheckState = updateCheckState,
                     framelineEnabled = framelineEnabled,
@@ -483,11 +569,15 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                 actions = cameraCallbacks
             )
 
-            // 2) Smooth Fluid Animated Secondary Screen Overlay (Zero camera reload lag on return!)
+            // 2) Smooth Fluid Spring Secondary Screen Overlay (Zero camera reload lag on return!)
             AnimatedVisibility(
                 visible = screen != AppScreen.CAMERA,
-                enter = fadeIn(tween(200)) + slideInVertically(tween(240)) { it / 16 },
-                exit = fadeOut(tween(170)) + slideOutVertically(tween(190)) { it / 16 },
+                enter = fadeIn(tween(210)) +
+                    slideInVertically(spring(dampingRatio = 0.86f, stiffness = 400f)) { it / 14 } +
+                    scaleIn(initialScale = 0.965f, animationSpec = spring(dampingRatio = 0.86f, stiffness = 400f)),
+                exit = fadeOut(tween(160)) +
+                    slideOutVertically(tween(190)) { it / 14 } +
+                    scaleOut(targetScale = 0.97f, animationSpec = tween(170)),
                 modifier = Modifier
                     .fillMaxSize()
                     .zIndex(10f)
@@ -545,8 +635,10 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
         val banner = toastMessage ?: if (!engineReady) initStatus else null
         AnimatedVisibility(
             visible = banner != null,
-            enter = fadeIn(tween(160)) + slideInVertically(tween(180)) { -it / 2 },
-            exit = fadeOut(tween(140)),
+            enter = fadeIn(tween(180)) +
+                slideInVertically(spring(dampingRatio = 0.78f, stiffness = 460f)) { -it / 2 } +
+                scaleIn(initialScale = 0.88f, animationSpec = spring(dampingRatio = 0.76f, stiffness = 480f)),
+            exit = fadeOut(tween(150)) + scaleOut(targetScale = 0.92f, animationSpec = tween(140)),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .zIndex(20f)
@@ -609,6 +701,9 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
             selectedUid = recipe.stockUid,
             customPresets = customPresets,
             favoriteStockUids = favoriteStockUids,
+            recentStockUids = recentStockUids,
+            catalogMemory = catalogMemory,
+            onCatalogMemoryChanged = viewModel::updateCatalogMemory,
             onToggleFavorite = viewModel::toggleFavoriteStock,
             onApplyPreset = viewModel::applyPreset,
             onSelect = viewModel::selectStock,

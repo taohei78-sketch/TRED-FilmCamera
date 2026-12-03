@@ -20,12 +20,16 @@ import app.spektracam.camera.Camera2Controller
 import app.spektracam.camera.CameraHardwareState
 import app.spektracam.camera.HorizonLevelSensor
 import app.spektracam.camera.HorizonLevelState
+import app.spektracam.camera.LocationTagHelper
 import app.spektracam.engine.ContactSheetRenderer
+import app.spektracam.engine.CustomLutEngine
 import app.spektracam.engine.DoubleExposureEngine
 import app.spektracam.engine.OpenDrtCameraEngine
 import app.spektracam.engine.RecipeShareCodec
 import app.spektracam.gl.FilmPreviewRenderer
+import app.spektracam.gl.FilmVideoRecorder
 import app.spektracam.gl.LiveHistogramData
+import app.spektracam.model.AppleStylePreset
 import app.spektracam.model.CameraLensOption
 import app.spektracam.model.CameraUiStyle
 import app.spektracam.model.CapturePipelineMode
@@ -36,6 +40,8 @@ import app.spektracam.model.DoubleExposureMode
 import app.spektracam.model.DoubleExposureState
 import app.spektracam.model.DynamicRangeLevel
 import app.spektracam.model.EngineType
+import app.spektracam.model.FilmCatalogMemory
+import app.spektracam.model.FilmCategory
 import app.spektracam.model.FilmGate
 import app.spektracam.model.FilmRebateStyle
 import app.spektracam.model.FilmRecipe
@@ -44,6 +50,9 @@ import app.spektracam.model.PaperMedium
 import app.spektracam.model.ShootingMode
 import app.spektracam.model.ShutterSoundProfile
 import app.spektracam.model.ShutterTimerOption
+import app.spektracam.model.TiltShiftMode
+import app.spektracam.model.VideoBitratePreset
+import app.spektracam.model.VideoCodecFormat
 import app.spektracam.model.VideoFrameRate
 import app.spektracam.model.VideoResolution
 import app.spektracam.util.AppLogger
@@ -123,6 +132,33 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     )
     val videoFrameRate: StateFlow<VideoFrameRate> = _videoFrameRate.asStateFlow()
 
+    private val _videoBitratePreset = MutableStateFlow(
+        runCatching {
+            VideoBitratePreset.valueOf(prefs.getString("video_bitrate_preset", VideoBitratePreset.MAX.name)!!)
+        }.getOrDefault(VideoBitratePreset.MAX)
+    )
+    val videoBitratePreset: StateFlow<VideoBitratePreset> = _videoBitratePreset.asStateFlow()
+
+    private val _videoCustomBitrateMbps = MutableStateFlow(
+        prefs.getInt("video_custom_bitrate_mbps", 60).coerceIn(10, 150)
+    )
+    val videoCustomBitrateMbps: StateFlow<Int> = _videoCustomBitrateMbps.asStateFlow()
+
+    private val _videoCodecFormat = MutableStateFlow(
+        runCatching {
+            val saved = prefs.getString("video_codec_format", null)
+            if (saved != null) VideoCodecFormat.valueOf(saved)
+            else if (FilmVideoRecorder.isHardwareHevcSupported()) VideoCodecFormat.HEVC
+            else VideoCodecFormat.AVC
+        }.getOrDefault(VideoCodecFormat.HEVC)
+    )
+    val videoCodecFormat: StateFlow<VideoCodecFormat> = _videoCodecFormat.asStateFlow()
+
+    private val _maxHardwareVideoBitrateMbps = MutableStateFlow(
+        FilmVideoRecorder.queryMaxHardwareBitrateMbps(_videoCodecFormat.value)
+    )
+    val maxHardwareVideoBitrateMbps: StateFlow<Int> = _maxHardwareVideoBitrateMbps.asStateFlow()
+
     private val _isRecordingVideo = MutableStateFlow(false)
     val isRecordingVideo: StateFlow<Boolean> = _isRecordingVideo.asStateFlow()
 
@@ -187,6 +223,89 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     )
     val favoriteStockUids: StateFlow<Set<String>> = _favoriteStockUids.asStateFlow()
 
+    // Frequently & recently used film stocks (persisted MRU + frequency counts)
+    private val _recentStockUids = MutableStateFlow(loadRecentStockUids())
+    val recentStockUids: StateFlow<List<String>> = _recentStockUids.asStateFlow()
+
+    // Persisted Film Catalog tab & filter memory so reopening NEVER resets back to "精选推荐"
+    private val _catalogMemory = MutableStateFlow(loadCatalogMemory())
+    val catalogMemory: StateFlow<FilmCatalogMemory> = _catalogMemory.asStateFlow()
+
+    private fun loadRecentStockUids(): List<String> {
+        val raw = prefs.getString("recent_stock_uids", "").orEmpty()
+        val parsed = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(16)
+        val savedActive = prefs.getString("stock_uid", null)?.takeIf { it.isNotBlank() }
+        return if (savedActive != null && savedActive !in parsed) {
+            (listOf(savedActive) + parsed).take(16)
+        } else parsed
+    }
+
+    private fun loadStockUsageCounts(): MutableMap<String, Int> {
+        val map = mutableMapOf<String, Int>()
+        val raw = prefs.getString("stock_usage_counts", "").orEmpty()
+        raw.split(';').forEach { entry ->
+            val sep = entry.indexOf('=')
+            if (sep > 0 && sep < entry.length - 1) {
+                val uid = entry.substring(0, sep).trim()
+                val cnt = entry.substring(sep + 1).trim().toIntOrNull() ?: 0
+                if (uid.isNotEmpty() && cnt > 0) map[uid] = cnt
+            }
+        }
+        return map
+    }
+
+    private fun recordStockUsage(stockUid: String) {
+        if (stockUid.isBlank()) return
+        val counts = loadStockUsageCounts()
+        counts[stockUid] = (counts[stockUid] ?: 0) + 1
+        // Keep MRU head as active stock, followed by most-frequently/recently used rolls
+        val cur = _recentStockUids.value.filter { it != stockUid }
+        val combined = (listOf(stockUid) + cur).distinct().take(16)
+        val ordered = listOf(combined.first()) + combined.drop(1).sortedWith(
+            compareByDescending<String> { counts[it] ?: 0 }
+                .thenBy { combined.indexOf(it) }
+        )
+        _recentStockUids.value = ordered
+        val countsStr = counts.entries
+            .sortedByDescending { it.value }
+            .take(40)
+            .joinToString(";") { "${it.key}=${it.value}" }
+        prefs.edit()
+            .putString("recent_stock_uids", ordered.joinToString(","))
+            .putString("stock_usage_counts", countsStr)
+            .apply()
+    }
+
+    private fun loadCatalogMemory(): FilmCatalogMemory {
+        val hasVisited = prefs.getBoolean("catalog_mem_visited", false)
+        val engRaw = prefs.getString("catalog_mem_engine", "").orEmpty()
+        val eng = if (engRaw.isBlank()) null else runCatching { EngineType.valueOf(engRaw) }.getOrNull()
+        val catRaw = prefs.getString("catalog_mem_category", FilmCategory.RECOMMENDED.name)
+            ?: FilmCategory.RECOMMENDED.name
+        val cat = runCatching { FilmCategory.valueOf(catRaw) }.getOrDefault(FilmCategory.RECOMMENDED)
+        val favOnly = prefs.getBoolean("catalog_mem_fav_only", false)
+        val recOnly = prefs.getBoolean("catalog_mem_rec_only", false)
+        return FilmCatalogMemory(
+            engineFilter = eng,
+            categoryFilter = cat,
+            favoritesOnly = favOnly,
+            recentsOnly = recOnly,
+            hasUserVisited = hasVisited
+        )
+    }
+
+    fun updateCatalogMemory(memory: FilmCatalogMemory) {
+        val next = memory.copy(hasUserVisited = true)
+        _catalogMemory.value = next
+        prefs.edit()
+            .putBoolean("catalog_mem_visited", true)
+            .putString("catalog_mem_engine", next.engineFilter?.name ?: "")
+            .putString("catalog_mem_category", next.categoryFilter.name)
+            .putBoolean("catalog_mem_fav_only", next.favoritesOnly)
+            .putBoolean("catalog_mem_rec_only", next.recentsOnly)
+            .apply()
+    }
+
     // v2.8.0: Self-Timer Shutter (OFF / 3s / 5s / 10s)
     private val _shutterTimer = MutableStateFlow(
         runCatching {
@@ -205,6 +324,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     )
     val horizonLevelEnabled: StateFlow<Boolean> = _horizonLevelEnabled.asStateFlow()
     val horizonLevelState: StateFlow<HorizonLevelState> = horizonSensor.state
+
+    // Privacy-first optional GPS location tagging for photos & videos (OFF by default)
+    private val locationHelper = LocationTagHelper(application)
+    private val _locationTagEnabled = MutableStateFlow(
+        prefs.getBoolean("location_tag_enabled", false) && locationHelper.hasLocationPermission()
+    )
+    val locationTagEnabled: StateFlow<Boolean> = _locationTagEnabled.asStateFlow()
 
     // Persisted Rule-of-Thirds Composition Grid (survives app kill/restart)
     private val _gridEnabled = MutableStateFlow(
@@ -250,6 +376,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val savedDr = runCatching {
             DynamicRangeLevel.valueOf(prefs.getString("dynamic_range_level", DynamicRangeLevel.STANDARD.name)!!)
         }.getOrDefault(DynamicRangeLevel.STANDARD)
+        val savedTiltShift = runCatching {
+            TiltShiftMode.valueOf(prefs.getString("tilt_shift_mode", TiltShiftMode.OFF.name)!!)
+        }.getOrDefault(TiltShiftMode.OFF)
+        val savedApplePreset = runCatching {
+            AppleStylePreset.valueOf(prefs.getString("apple_style_preset", AppleStylePreset.STANDARD.name)!!)
+        }.getOrDefault(AppleStylePreset.STANDARD)
         return FilmRecipe(
             stockUid = prefs.getString("stock_uid", "spk:cinestill_800t") ?: "spk:cinestill_800t",
             paperId = prefs.getString("paper_id", "kodak_2383") ?: "kodak_2383",
@@ -269,7 +401,23 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             dateStampStyle = savedDateStamp,
             captureMode = savedCaptureMode,
             smartExposureEnabled = prefs.getBoolean("smart_exposure_v7", true),
-            dynamicRangeLevel = savedDr
+            dynamicRangeLevel = savedDr,
+            tiltShiftMode = savedTiltShift,
+            tiltShiftCenter = prefs.getFloat("tilt_shift_center", 0.50f).coerceIn(0.15f, 0.85f),
+            tiltShiftBandWidth = prefs.getFloat("tilt_shift_width", 0.22f).coerceIn(0.08f, 0.42f),
+            tiltShiftBlur = prefs.getFloat("tilt_shift_blur", 0.72f).coerceIn(0.25f, 1.0f),
+            appleStylePreset = savedApplePreset,
+            appleTone = prefs.getFloat("apple_tone", 0f).coerceIn(-1f, 1f),
+            appleColor = prefs.getFloat("apple_color", 0f).coerceIn(-1f, 1f),
+            applePalette = run {
+                val raw = prefs.getFloat("apple_palette", 0f).coerceIn(0f, 1f)
+                val savedT = prefs.getFloat("apple_tone", 0f)
+                val savedC = prefs.getFloat("apple_color", 0f)
+                if (savedApplePreset == AppleStylePreset.STANDARD &&
+                    abs(savedT) < 0.01f && abs(savedC) < 0.01f &&
+                    !prefs.getBoolean("apple_palette_v2", false)
+                ) 0f else raw
+            }
         )
     }
 
@@ -294,6 +442,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             .putString("capture_mode", r.captureMode.name)
             .putBoolean("smart_exposure_v7", r.smartExposureEnabled)
             .putString("dynamic_range_level", r.dynamicRangeLevel.name)
+            .putString("tilt_shift_mode", r.tiltShiftMode.name)
+            .putFloat("tilt_shift_center", r.tiltShiftCenter)
+            .putFloat("tilt_shift_width", r.tiltShiftBandWidth)
+            .putFloat("tilt_shift_blur", r.tiltShiftBlur)
+            .putString("apple_style_preset", r.appleStylePreset.name)
+            .putFloat("apple_tone", r.appleTone)
+            .putFloat("apple_color", r.appleColor)
+            .putFloat("apple_palette", r.applePalette)
             .apply()
     }
 
@@ -341,12 +497,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private var focusClearJob: Job? = null
     private var focalHudJob: Job? = null
     private var lensSwitchJob: Job? = null
+    private var modeSwitchJob: Job? = null
     private var continuousFocalSettleJob: Job? = null
     private var videoTickerJob: Job? = null
     private var timerCountdownJob: Job? = null
 
     val cameraController = Camera2Controller(application) { w, h ->
-        previewRenderer?.setCameraBufferSize(w, h)
+        previewRenderer?.setDeferredCameraBufferSize(w, h)
     }
     val hardwareState: StateFlow<CameraHardwareState> = cameraController.state
 
@@ -395,9 +552,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         syncSplitCompareToRenderer()
         syncRendererUniforms(_recipe.value)
         cameraController.setAutoExposureGuardEnabled(_recipe.value.smartExposureEnabled)
-        cameraController.setTargetVideoFps(if (_shootingMode.value == ShootingMode.VIDEO) _videoFrameRate.value.fps else 0)
+        syncVideoModeConfigToCamera()
         val de = _doubleExposure.value
-        val stockIsOpenCam = activeStock.value?.engine == EngineType.OPEN_CAMERA
+        val stockIsOpenCam = activeStock.value?.engine?.isDirectDigital == true
         cameraController.setRawStreamEnabled(
             !de.enabled && !stockIsOpenCam && _shootingMode.value != ShootingMode.VIDEO &&
                 _recipe.value.captureMode == CapturePipelineMode.SPECTRAL_RAW
@@ -576,6 +733,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         _recipe.value = finalRecipe
         persistRecipe(finalRecipe)
+        recordStockUsage(finalRecipe.stockUid)
         cameraController.setAutoExposureGuardEnabled(finalRecipe.smartExposureEnabled)
         refreshRawStreamFlag()
         syncRendererUniforms(finalRecipe, overrideStock = targetStock)
@@ -661,21 +819,56 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         if (_isRecordingVideo.value) {
             stopVideoRecording()
         }
-        if (_shootingMode.value == mode) return
+        val prev = _shootingMode.value
+        if (prev == mode) return
         _shootingMode.value = mode
         prefs.edit().putString("shooting_mode", mode.name).apply()
         if (mode != ShootingMode.PHOTO && _doubleExposure.value.enabled) {
             toggleDoubleExposureMode()
         }
-        cameraController.setTargetVideoFps(if (mode == ShootingMode.VIDEO) _videoFrameRate.value.fps else 0)
-        refreshRawStreamFlag()
+        val crossesVideoAspect = (prev == ShootingMode.VIDEO) != (mode == ShootingMode.VIDEO)
+        modeSwitchJob?.cancel()
+        if (crossesVideoAspect) {
+            // Capture outgoing 4:3 or 16:9 frame into FBO FIRST before Camera2 tears down session
+            // so switching Photo <-> Video is 100% squish-free!
+            previewRenderer?.startModeSwitchBridge()
+            modeSwitchJob = viewModelScope.launch {
+                delay(16L)
+                syncVideoModeConfigToCamera()
+                refreshRawStreamFlag()
+            }
+        } else {
+            syncVideoModeConfigToCamera()
+            refreshRawStreamFlag()
+        }
         showToast(
             when (mode) {
                 ShootingMode.PHOTO -> "照片模式"
                 ShootingMode.LIVE_PHOTO -> "实况模式 · ${_livePhotoDurationSec.value}秒"
-                ShootingMode.VIDEO -> "视频模式 · ${_videoResolution.value.label} ${_videoFrameRate.value.shortLabel}帧"
+                ShootingMode.VIDEO -> "视频模式 · ${_videoCodecFormat.value.shortLabel} ${_videoResolution.value.label} ${_videoFrameRate.value.shortLabel}帧"
             }
         )
+    }
+
+    private fun syncVideoModeConfigToCamera() {
+        val isVideo = _shootingMode.value == ShootingMode.VIDEO
+        cameraController.setVideoModeConfig(
+            isVideoMode = isVideo,
+            targetFps = if (isVideo) _videoFrameRate.value.fps else 0,
+            prefer4k = isVideo && _videoResolution.value == VideoResolution.UHD_4K
+        )
+    }
+
+    /**
+     * Releases CameraDevice whenever opaque / full-screen UI (Settings, Film Catalog, Gallery,
+     * Photo Editor, Guide, Logs) covers the viewfinder so Android's CameraServiceProxy lifts
+     * its system-wide 60Hz cap and unlocks true native 120Hz/144Hz across ALL OEM ROMs!
+     */
+    fun setHighRefreshUiCoveringCamera(covering: Boolean) {
+        if (covering && (_isRecordingVideo.value || _isCapturingLivePhoto.value || hardwareState.value.isCapturing)) {
+            return
+        }
+        cameraController.setUiPausedForHighRefresh(covering)
     }
 
     fun setLivePhotoDurationSec(seconds: Int) {
@@ -693,6 +886,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         _videoResolution.value = res
         prefs.edit().putString("video_resolution", res.name).apply()
+        if (_shootingMode.value == ShootingMode.VIDEO) {
+            syncVideoModeConfigToCamera()
+        }
         AppLogger.i(TAG, "Video spec -> ${res.label} ${_videoFrameRate.value.fps}fps")
         showToast("视频画质：${res.label} · ${_videoFrameRate.value.shortLabel}帧")
     }
@@ -705,10 +901,59 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _videoFrameRate.value = fps
         prefs.edit().putString("video_fps", fps.name).apply()
         if (_shootingMode.value == ShootingMode.VIDEO) {
-            cameraController.setTargetVideoFps(fps.fps)
+            syncVideoModeConfigToCamera()
         }
         AppLogger.i(TAG, "Video spec -> ${_videoResolution.value.label} ${fps.fps}fps")
         showToast("视频画质：${_videoResolution.value.label} · ${fps.shortLabel}帧")
+    }
+
+    fun setVideoBitratePreset(preset: VideoBitratePreset) {
+        if (_isRecordingVideo.value) {
+            showToast("请先结束当前录像再调整码率")
+            return
+        }
+        _videoBitratePreset.value = preset
+        prefs.edit().putString("video_bitrate_preset", preset.name).apply()
+        val effMbps = effectiveVideoBitrateMbps()
+        AppLogger.i(TAG, "Video bitrate preset -> ${preset.label} (eff=${effMbps}Mbps)")
+        showToast("视频码率：${preset.label}（约 ${effMbps} Mbps）")
+    }
+
+    fun setVideoCustomBitrateMbps(mbps: Int) {
+        if (_isRecordingVideo.value) return
+        val clamped = mbps.coerceIn(10, 150)
+        _videoCustomBitrateMbps.value = clamped
+        if (_videoBitratePreset.value != VideoBitratePreset.CUSTOM) {
+            _videoBitratePreset.value = VideoBitratePreset.CUSTOM
+            prefs.edit().putString("video_bitrate_preset", VideoBitratePreset.CUSTOM.name).apply()
+        }
+        prefs.edit().putInt("video_custom_bitrate_mbps", clamped).apply()
+    }
+
+    fun setVideoCodecFormat(codec: VideoCodecFormat) {
+        if (_isRecordingVideo.value) {
+            showToast("请先结束当前录像再切换编码格式")
+            return
+        }
+        if (codec == VideoCodecFormat.HEVC && !FilmVideoRecorder.isHardwareHevcSupported()) {
+            showToast("当前机型不支持硬件 HEVC 编码，已保持 H.264")
+            return
+        }
+        _videoCodecFormat.value = codec
+        prefs.edit().putString("video_codec_format", codec.name).apply()
+        _maxHardwareVideoBitrateMbps.value = FilmVideoRecorder.queryMaxHardwareBitrateMbps(codec)
+        val effMbps = effectiveVideoBitrateMbps()
+        AppLogger.i(TAG, "Video codec -> ${codec.label} (hwMax=${_maxHardwareVideoBitrateMbps.value}Mbps, eff=${effMbps}Mbps)")
+        showToast("视频编码：${codec.shortLabel} · 约 ${effMbps} Mbps")
+    }
+
+    fun effectiveVideoBitrateMbps(): Int {
+        val raw = _videoResolution.value.bitrateFor(
+            fps = _videoFrameRate.value,
+            preset = _videoBitratePreset.value,
+            customMbps = _videoCustomBitrateMbps.value
+        ) / 1_000_000
+        return raw.coerceAtMost(_maxHardwareVideoBitrateMbps.value)
     }
 
     fun cycleVideoSpecQuick() {
@@ -733,7 +978,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun refreshRawStreamFlag() {
         val de = _doubleExposure.value
-        val isOpenCam = activeStock.value?.engine == EngineType.OPEN_CAMERA
+        val isOpenCam = activeStock.value?.engine?.isDirectDigital == true
         val wantRaw = !de.enabled &&
             !isOpenCam &&
             _shootingMode.value != ShootingMode.VIDEO &&
@@ -752,13 +997,55 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         cameraController.attachSurfaceTexture(st)
     }
 
+    fun hasLocationPermission(): Boolean = locationHelper.hasLocationPermission()
+
+    fun setLocationTagEnabled(enabled: Boolean) {
+        if (enabled && !locationHelper.hasLocationPermission()) {
+            _locationTagEnabled.value = false
+            prefs.edit().putBoolean("location_tag_enabled", false).apply()
+            locationHelper.stop()
+            cameraController.currentLocation = null
+            showToast("未授予位置权限，未开启拍摄地点记录")
+            return
+        }
+        _locationTagEnabled.value = enabled
+        prefs.edit().putBoolean("location_tag_enabled", enabled).apply()
+        if (enabled) {
+            locationHelper.start()
+            cameraController.currentLocation = locationHelper.latestLocation()
+            showToast("照片位置信息已开启")
+        } else {
+            locationHelper.stop()
+            cameraController.currentLocation = null
+            showToast("照片位置信息已关闭")
+        }
+    }
+
+    private fun currentGeoLocation(): android.location.Location? {
+        if (!_locationTagEnabled.value) return null
+        val loc = locationHelper.latestLocation()
+        cameraController.currentLocation = loc
+        return loc
+    }
+
     fun startCamera() {
         cameraController.start()
         if (_horizonLevelEnabled.value) horizonSensor.start()
+        if (_locationTagEnabled.value) {
+            if (locationHelper.hasLocationPermission()) {
+                locationHelper.start()
+                cameraController.currentLocation = locationHelper.latestLocation()
+            } else {
+                _locationTagEnabled.value = false
+                prefs.edit().putBoolean("location_tag_enabled", false).apply()
+                cameraController.currentLocation = null
+            }
+        }
     }
     fun stopCamera() {
         cancelShutterCountdown()
         horizonSensor.stop()
+        locationHelper.stop()
         if (_isRecordingVideo.value) {
             stopVideoRecording()
         }
@@ -1158,9 +1445,16 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         )
         _recipe.value = next
         persistRecipe(next)
+        recordStockUsage(stock.uid)
         refreshRawStreamFlag()
         syncRendererUniforms(next, overrideStock = stock)
         scheduleLutBake(immediate = true)
+    }
+
+    fun selectOriginalDirectStock() {
+        val direct = stocks.value.firstOrNull { OpenDrtCameraEngine.isOriginalDirect(it) } ?: return
+        selectStock(direct)
+        showToast("已切换：原图直出（无滤镜）")
     }
 
     fun selectPaper(paperId: String) {
@@ -1191,6 +1485,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun applyPreset(preset: CustomPreset) {
         _recipe.value = preset.recipe
         persistRecipe(preset.recipe)
+        recordStockUsage(preset.recipe.stockUid)
         cameraController.setAutoExposureGuardEnabled(preset.recipe.smartExposureEnabled)
         refreshRawStreamFlag()
         syncRendererUniforms(preset.recipe)
@@ -1427,19 +1722,30 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         if (_isRecordingVideo.value) return
         val res = _videoResolution.value
         val fps = _videoFrameRate.value
+        val codec = _videoCodecFormat.value
+        val targetBitrate = res.bitrateFor(
+            fps = fps,
+            preset = _videoBitratePreset.value,
+            customMbps = _videoCustomBitrateMbps.value
+        )
+        val effMbps = effectiveVideoBitrateMbps()
         val mp4File = File(app.developQueue.rollsDir, "VID_${System.currentTimeMillis()}.mp4")
         val flCrop = if (_framelineEnabled.value && !hardwareState.value.isFrontCamera) framelineCropFactor.value else 1.0f
+        val loc = currentGeoLocation()
         val ok = renderer.startGpuRecording(
             outputFile = mp4File,
             targetAspectRatio = computeCurrentOutputAspect(),
             cropFactor = flCrop,
             maxEdge = res.longEdgePx,
-            bitrate = res.bitrateFor(fps),
+            bitrate = targetBitrate,
             fps = fps.fps,
-            enableAudio = hasAudioPermission
+            codec = codec,
+            enableAudio = hasAudioPermission,
+            locationLat = loc?.latitude?.toFloat(),
+            locationLon = loc?.longitude?.toFloat()
         )
         if (!ok) {
-            showToast("录像启动失败，请尝试切换至 1080P 30帧")
+            showToast("录像启动失败，请尝试切换编码或降低码率")
             return
         }
         _isRecordingVideo.value = true
@@ -1451,22 +1757,28 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 delay(100L)
             }
         }
-        showToast("开始录像 · ${res.label} ${fps.shortLabel}帧")
+        showToast("开始录像 · ${codec.shortLabel} ${res.label} ${fps.shortLabel}帧 · ${effMbps}M")
     }
 
     private fun stopVideoRecording() {
         val renderer = previewRenderer ?: return
         val stock = activeStock.value ?: return
         val currentRecipe = _recipe.value
-        val specLabel = "${_videoResolution.value.label}·${_videoFrameRate.value.shortLabel}帧"
         videoTickerJob?.cancel()
         _isRecordingVideo.value = false
-        renderer.stopGpuRecording { outFile, durationMs ->
+        renderer.stopGpuRecordingWithMetrics { res ->
             viewModelScope.launch {
                 _recordingElapsedMs.value = 0L
-                if (outFile != null && outFile.isFile && durationMs > 0L) {
-                    app.developQueue.enqueueVideoRecording(outFile, durationMs, currentRecipe, stock, specLabel)
-                    showToast("视频已保存 (${"%.1f".format(durationMs / 1000f)}s)")
+                if (res != null && res.file.isFile && res.durationMs > 0L) {
+                    val longEdge = maxOf(res.width, res.height)
+                    val resTag = when {
+                        longEdge >= 2800 -> "4K"
+                        longEdge >= 1600 -> "1080P"
+                        else -> "720P"
+                    }
+                    val realSpecLabel = "${res.codecLabel}·${resTag}·${"%.1f".format(res.measuredFps)}fps·${"%.1f".format(res.measuredMbps)}M"
+                    app.developQueue.enqueueVideoRecording(res.file, res.durationMs, currentRecipe, stock, realSpecLabel)
+                    showToast("视频已保存 · ${res.codecLabel} ${"%.1f".format(res.measuredFps)}fps · ${"%.1f".format(res.measuredMbps)}Mbps")
                 } else {
                     showToast("录制时间过短，未保存")
                 }
@@ -1488,7 +1800,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         MechanicalShutterSound.play()
         _shutterFlashTick.value = System.currentTimeMillis()
 
-        // 1) Record 1.8s smooth 30fps GPU-filtered MP4 clip (with ambient audio if mic permission granted)
+        // 1) Record smooth 30fps H.264 AVC GPU-filtered MP4 clip (AVC mandatory for universal 6-OEM Motion Photo playback!)
         val motionFile = File(app.developQueue.rollsDir, "LIVE_${System.currentTimeMillis()}.mp4")
         val recStarted = renderer.startGpuRecording(
             outputFile = motionFile,
@@ -1497,6 +1809,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             maxEdge = 1080,
             bitrate = 5_000_000,
             fps = 30,
+            codec = VideoCodecFormat.AVC,
             enableAudio = hasAudioPermission
         )
 
@@ -1509,6 +1822,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         var motionClipFailed = false
 
         // Use crisp full-resolution JPEG during Live Photo so the 30fps motion clip NEVER stutters!
+        val captureLoc = currentGeoLocation()
         cameraController.capturePhoto(
             destDir = app.developQueue.rollsDir,
             preferRaw = false
@@ -1544,7 +1858,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 originalPreviewPath = null,
                 motionVideoPath = readyMp4?.absolutePath,
                 motionDurationMs = readyDurMs,
-                awaitingMotionVideo = stillAwaiting
+                awaitingMotionVideo = stillAwaiting,
+                gpsLatitude = captureLoc?.latitude,
+                gpsLongitude = captureLoc?.longitude,
+                gpsAltitude = if (captureLoc?.hasAltitude() == true) captureLoc.altitude else null
             )
             var lateMp4: File? = null
             var lateDurMs: Long = targetLiveDurationMs
@@ -1622,7 +1939,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val flMm = _framelineFocalMm.value
 
         val preferRaw = !de.enabled &&
-            stock.engine != EngineType.OPEN_CAMERA &&
+            !stock.engine.isDirectDigital &&
             currentRecipe.captureMode == CapturePipelineMode.SPECTRAL_RAW
 
         MechanicalShutterSound.play()
@@ -1640,6 +1957,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
 
+        val captureLoc = currentGeoLocation()
         cameraController.capturePhoto(
             destDir = app.developQueue.rollsDir,
             preferRaw = preferRaw
@@ -1683,7 +2001,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     exifMap = enrichedExif,
                     captureUserEv = captured.userEvStops,
                     captureAutoBiasEv = captured.autoBiasEv,
-                    wasFlashFired = captured.wasFlashFired
+                    wasFlashFired = captured.wasFlashFired,
+                    gpsLatitude = captureLoc?.latitude,
+                    gpsLongitude = captureLoc?.longitude,
+                    gpsAltitude = if (captureLoc?.hasAltitude() == true) captureLoc.altitude else null
                 )
                 _doubleExposure.value = de.copy(
                     firstFramePath = null,
@@ -1705,7 +2026,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 captureUserEv = captured.userEvStops,
                 captureAutoBiasEv = captured.autoBiasEv,
                 wasFlashFired = captured.wasFlashFired,
-                originalPreviewPath = if (captured.isRaw) rawOrigFile?.absolutePath else null
+                originalPreviewPath = if (captured.isRaw) rawOrigFile?.absolutePath else null,
+                gpsLatitude = captureLoc?.latitude,
+                gpsLongitude = captureLoc?.longitude,
+                gpsAltitude = if (captureLoc?.hasAltitude() == true) captureLoc.altitude else null
             )
             if (captured.isRaw) {
                 createdRawJobId = job.id
@@ -1713,7 +2037,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             }
             val tag = when {
                 flEnabled && flCrop > 1.02f -> "${flMm}mm 成片冲洗中"
-                stock.engine == EngineType.OPEN_CAMERA -> "${stock.name} · 保存中"
+                stock.engine.isDirectDigital -> "${stock.name} · 保存中"
                 captured.isRaw -> "RAW 底片冲洗中"
                 else -> "成片冲洗中"
             }
@@ -1812,6 +2136,102 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun setTiltShiftMode(mode: TiltShiftMode) {
+        val next = _recipe.value.copy(tiltShiftMode = mode)
+        _recipe.value = next
+        persistRecipe(next)
+        syncRendererUniforms(next)
+        if (mode != TiltShiftMode.OFF) {
+            showToast("移轴微缩：${mode.label}")
+        } else {
+            showToast("已关闭移轴效果")
+        }
+    }
+
+    fun setTiltShiftCenter(center: Float) {
+        val next = _recipe.value.copy(tiltShiftCenter = center.coerceIn(0.15f, 0.85f))
+        _recipe.value = next
+        persistRecipe(next)
+        syncRendererUniforms(next)
+    }
+
+    fun setTiltShiftBandWidth(width: Float) {
+        val next = _recipe.value.copy(tiltShiftBandWidth = width.coerceIn(0.08f, 0.42f))
+        _recipe.value = next
+        persistRecipe(next)
+        syncRendererUniforms(next)
+    }
+
+    fun setTiltShiftBlur(blur: Float) {
+        val next = _recipe.value.copy(tiltShiftBlur = blur.coerceIn(0.25f, 1.0f))
+        _recipe.value = next
+        persistRecipe(next)
+        syncRendererUniforms(next)
+    }
+
+    fun resetTiltShift() {
+        val next = _recipe.value.copy(
+            tiltShiftMode = TiltShiftMode.OFF,
+            tiltShiftCenter = 0.50f,
+            tiltShiftBandWidth = 0.22f,
+            tiltShiftBlur = 0.72f
+        )
+        _recipe.value = next
+        persistRecipe(next)
+        syncRendererUniforms(next)
+        showToast("已重置移轴效果")
+    }
+
+    // ==================== 1:1 Apple Photographic Styles Palette ====================
+
+    fun selectAppleStylePreset(preset: AppleStylePreset) {
+        val next = _recipe.value.copy(
+            appleStylePreset = preset,
+            appleTone = preset.defaultTone,
+            appleColor = preset.defaultColor,
+            applePalette = preset.defaultPalette
+        )
+        _recipe.value = next
+        persistRecipe(next)
+        syncRendererUniforms(next)
+        if (preset == AppleStylePreset.STANDARD) {
+            showToast("调色盘：标准（原味）")
+        } else {
+            showToast("调色盘：${preset.label}")
+        }
+    }
+
+    fun updateAppleToneColor(tone: Float, color: Float) {
+        val next = _recipe.value.copy(
+            appleTone = tone.coerceIn(-1f, 1f),
+            appleColor = color.coerceIn(-1f, 1f)
+        )
+        _recipe.value = next
+        persistRecipe(next)
+        syncRendererUniforms(next)
+    }
+
+    fun updateApplePaletteStrength(palette: Float) {
+        val next = _recipe.value.copy(applePalette = palette.coerceIn(0f, 1f))
+        _recipe.value = next
+        prefs.edit().putBoolean("apple_palette_v2", true).apply()
+        persistRecipe(next)
+        syncRendererUniforms(next)
+    }
+
+    fun resetApplePalette() {
+        val next = _recipe.value.copy(
+            appleStylePreset = AppleStylePreset.STANDARD,
+            appleTone = 0f,
+            appleColor = 0f,
+            applePalette = 0f
+        )
+        _recipe.value = next
+        persistRecipe(next)
+        syncRendererUniforms(next)
+        showToast("已重置调色盘")
+    }
+
     fun papersForStock(stock: FilmStock): List<PaperMedium> = app.engineManager.papersFor(stock)
 
     private fun showToast(msg: String) {
@@ -1824,14 +2244,20 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun syncRendererUniforms(r: FilmRecipe, overrideStock: FilmStock? = null) {
         val st = overrideStock ?: activeStock.value
-        val opt = OpenDrtCameraEngine.liveOpticalParams(st, r)
+        val isPureOriginal = OpenDrtCameraEngine.isOriginalDirect(st)
+        val opt = when {
+            isPureOriginal -> floatArrayOf(0f, 1f, 1f, 1f, 0f)
+            st?.engine == EngineType.OPEN_CAMERA -> OpenDrtCameraEngine.liveOpticalParams(st, r)
+            st?.engine == EngineType.CUSTOM_LUT -> CustomLutEngine.liveOpticalParams(st, r)
+            else -> floatArrayOf(0f, 1f, 1f, 1f, 0f)
+        }
         previewRenderer?.apply {
-            filmStrength = r.filmStrength
-            grainAmount = r.grainAmount
-            halationAmount = r.halationAmount
+            filmStrength = if (isPureOriginal) 0f else r.filmStrength
+            grainAmount = if (isPureOriginal) 0f else r.grainAmount
+            halationAmount = if (isPureOriginal) 0f else r.halationAmount
             highlightMeterEnabled = r.smartExposureEnabled
             histogramEnabled = _histogramEnabled.value
-            smartDrAmount = if (r.smartExposureEnabled) {
+            smartDrAmount = if (!isPureOriginal && r.smartExposureEnabled) {
                 when (r.dynamicRangeLevel) {
                     DynamicRangeLevel.STANDARD -> 0.55f
                     DynamicRangeLevel.STRONG -> 0.85f
@@ -1840,6 +2266,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             } else 0f
             updateKelvinWhiteBalance(r.warmth, r.tint)
             updateLiveOptics(opt[0], opt[1], opt[2], opt[3], opt[4])
+            updateTiltShift(r.tiltShiftMode.shaderIndex, r.tiltShiftCenter, r.tiltShiftBandWidth, r.tiltShiftBlur)
+            updateApplePalette(r.appleStylePreset, r.appleTone, r.appleColor, r.applePalette)
         }
     }
 
@@ -1863,6 +2291,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         super.onCleared()
         cancelShutterCountdown()
         horizonSensor.stop()
+        locationHelper.stop()
         cleanupTempFirstFrame(_doubleExposure.value)
         cameraController.release()
     }

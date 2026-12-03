@@ -41,21 +41,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -109,10 +115,81 @@ data class ChangelogRelease(
  */
 val TRED_CHANGELOG_RELEASES: List<ChangelogRelease> = listOf(
     ChangelogRelease(
+        version = "v2.10.0",
+        dateLabel = "2026.12",
+        headline = "特调 3D LUT · 苹果调色盘 · 4K60 HEVC · 120Hz 原生高刷",
+        badge = "最新版本",
+        features = listOf(
+            ChangelogFeatureItem(
+                id = "210_custom_lut",
+                tag = "127 款风格",
+                title = "第四色彩引擎「特调 LUT」置顶 & 一键原图直出",
+                summary = "新增 22 款 16-bit 33³ 光谱实测与特调 3D LUT（爱克发 Vista 100、富士 Natura 1600、FP-100C 等），全库达 127 款；新增零滤镜原图直出与常用胶卷位置记忆。",
+                howToUse = "点击右下角胶卷盒即可在顶部首位看到「特调 LUT」，顶部卡片可一键开启「普通拍摄 · 原图直出（无滤镜）」；每次选过的胶卷会自动记录在「常用」并记住上次浏览位置，重开软件直接定位到当前胶卷。",
+                icon = Icons.Default.AutoAwesome,
+                accent = Color(0xFFE8B84B)
+            ),
+            ChangelogFeatureItem(
+                id = "210_apple_palette",
+                tag = "摄影风格",
+                title = "1:1 苹果液态玻璃调色盘（独立专属界面）",
+                summary = "完整复刻 15 款摄影风格（5 底色 + 9 氛围 + 标准）、9×9 色调/颜色点阵与底部调色板浓度滑块，支持全画幅自适应与 120fps 丝滑转场。",
+                howToUse = "点击相机快捷栏「调色盘」无缝进入专属界面：左右滑动切换 15 款风格，拖动中间 9×9 点阵实时微调「色调（明暗层次）」与「颜色（饱和活力）」，滑动底部「调色板」滑块控制整体风格浓度，点左下角「×」丝滑返回。",
+                icon = Icons.Default.Palette,
+                accent = Color(0xFFFDA4AF)
+            ),
+            ChangelogFeatureItem(
+                id = "210_tilt_shift",
+                tag = "光学微缩",
+                title = "线性光光学移轴（小人国微缩景观）",
+                summary = "模拟真实移轴镜头线性光圆形光圈虚化，支持水平 / 竖直 / 斜向三轴控制，上下焦外过渡自然通透。",
+                howToUse = "点击相机顶部「移轴」按钮开启，可选择「横 / 竖 / 斜」焦平面方向并实时调节清晰带位置、范围与虚化强度；点击「关」即可一键关闭并自动收起控制栏。",
+                icon = Icons.Default.BlurOn,
+                accent = Color(0xFF7DD3FC)
+            ),
+            ChangelogFeatureItem(
+                id = "210_video_120hz",
+                tag = "4K60 & 高刷",
+                title = "真硬件 4K 60fps HEVC 高码率视频 & 全界面 120Hz 解锁",
+                summary = "重构硬件视频编码管线，默认启用 HEVC (H.265) 真 4K 60fps 硬件编码与最高/自定义码率（10–150 Mbps）；解除系统相机 60Hz 限制，全界面流畅 120Hz。",
+                howToUse = "底部模式拨盘滑至「视频」，点击顶部规格胶囊或在「设置 → 视频规格」选择 4K 60帧、编码格式（HEVC / H.264）与码率档位（支持 10–150 Mbps 自定义）；进入设置、胶卷库与相册现已全速 120Hz 丝滑滚动。",
+                icon = Icons.Default.Videocam,
+                accent = Color(0xFF86EFAC)
+            ),
+            ChangelogFeatureItem(
+                id = "210_quality_speed",
+                tag = "画质与提速",
+                title = "夜景纯净降噪、多核 4× 加速出图 & 复古/横屏重构",
+                summary = "低光智能硬件 MFNR 降噪大幅减少夜景杂色噪点；全流程多核并行与单次内存融合提速 3.5–4.5×；复古机身零压缩重构、照片/视频切换零拉伸。",
+                howToUse = "升级即生效：光线充足时自动保留原汁原味 12-bit RAW 胶片质感，暗光与夜景自动开启硬件多帧降噪；右上角切换「复古」拥有莱卡风独立机顶与压纹饰皮，横屏取景器视野大幅拓宽。",
+                icon = Icons.Default.Speed,
+                accent = Color(0xFFF3C653)
+            ),
+            ChangelogFeatureItem(
+                id = "210_spectral_fix",
+                tag = "色彩与修复",
+                title = "纯正光谱色彩还原 & CineStill 800T 天空白球彻底修复",
+                summary = "彻底修复银盐彩卷误变黑白与 Display-P3 褪色，释放原生暗房染料显色；彻底根除 CineStill 800T 拍阴天天空偶发白色过曝大圆球。",
+                howToUse = "升级即生效：全部 25 款暗房胶片与 47 款银盐胶卷色彩饱和通透，CineStill 800T 在保留夜景真实物理红光晕的同时，白天/阴天天空高光过渡完全自然柔顺。",
+                icon = Icons.Default.Tune,
+                accent = Color(0xFFC4B5FD)
+            ),
+            ChangelogFeatureItem(
+                id = "210_exif_gps",
+                tag = "参数与位置",
+                title = "全引擎完整 EXIF 相机信息 & 可选照片地理位置",
+                summary = "全 4 大引擎与重冲/编辑成片均完整写入机型、焦段、光圈、快门与 ISO；新增隐私优先的「照片位置信息」独立开关。",
+                howToUse = "打开「设置 → 拍摄与构图 → 照片位置信息」（默认关闭）并授权定位后，拍摄的照片与视频即可在系统相册中正常显示拍摄地点与地图足迹，随时可一键关闭。",
+                icon = Icons.Default.LocationOn,
+                accent = Color(0xFF93C5FD)
+            )
+        )
+    ),
+    ChangelogRelease(
         version = "v2.9.0",
         dateLabel = "2026.11",
         headline = "专业取景操控 · 徕卡无级滚轮 · 批量暗房效率升级",
-        badge = "最新版本",
+        badge = "历史版本",
         features = listOf(
             ChangelogFeatureItem(
                 id = "290_aeaf",
@@ -682,6 +759,7 @@ fun WhatsNewModalDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        app.spektracam.ui.util.UnlockHighRefreshRateForCurrentWindow()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

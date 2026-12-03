@@ -59,8 +59,16 @@ class PresetRepository(context: Context) {
             .replace(Regex("(?i)gloam\\s*"), "")
             .replace("  ", " ")
             .trim()
-            .ifEmpty { "经典暖调 U" }
+            .ifEmpty { "复古胶片" }
     }
+
+    private val retiredStarterIds = setOf(
+        "starter-gloam-airy-sea",
+        "starter-dazz-classic-u",
+        "starter-ccd-2006",
+        "starter-lut-golden-pine",
+        "starter-lut-gr-pos"
+    )
 
     private fun load() {
         if (!file.isFile) {
@@ -74,6 +82,11 @@ class PresetRepository(context: Context) {
             var changed = false
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
+                val id = o.getString("id")
+                if (id in retiredStarterIds) {
+                    changed = true
+                    continue
+                }
                 val r = o.getJSONObject("recipe")
                 val recipe = FilmRecipe(
                     stockUid = r.optString("stockUid", "spk:cinestill_800t"),
@@ -108,7 +121,7 @@ class PresetRepository(context: Context) {
                 if (cleanName != rawName || cleanStock != rawStock) changed = true
                 out.add(
                     CustomPreset(
-                        id = o.getString("id"),
+                        id = id,
                         name = cleanName,
                         stockName = cleanStock,
                         recipe = recipe,
@@ -116,9 +129,17 @@ class PresetRepository(context: Context) {
                     )
                 )
             }
+            val defaults = defaultStarterPresets()
             val missingFront = mutableListOf<CustomPreset>()
-            if (out.none { it.id == "starter-c200" }) {
-                missingFront.add(defaultStarterPresets().first { it.id == "starter-c200" })
+            for (featuredId in listOf(
+                "starter-night-800t",
+                "starter-c200",
+                "starter-lut-agfa-vista",
+                "starter-lut-natura-1600"
+            )) {
+                if (out.none { it.id == featuredId }) {
+                    defaults.firstOrNull { it.id == featuredId }?.let { missingFront.add(it) }
+                }
             }
             if (missingFront.isNotEmpty() || changed) {
                 _presets.value = missingFront + out
@@ -202,14 +223,28 @@ class PresetRepository(context: Context) {
             )
         ),
         CustomPreset(
-            id = "starter-gloam-airy-sea",
-            name = "海盐清透",
-            stockName = "海盐清透",
+            id = "starter-lut-agfa-vista",
+            name = "爱克发 Vista 100",
+            stockName = "爱克发 Vista 100 · 德系鲜艳",
             recipe = FilmRecipe(
-                stockUid = "drt:gloam_airy_sea",
-                paperId = "drt_standard",
-                grainAmount = 0.25f,
-                halationAmount = 0.20f,
+                stockUid = "lut:sfl_agfa_vista_100",
+                paperId = "lut_standard",
+                grainAmount = 0.28f,
+                halationAmount = 0.18f,
+                gate = FilmGate.GATE_135,
+                captureMode = CapturePipelineMode.SPECTRAL_RAW,
+                smartExposureEnabled = true
+            )
+        ),
+        CustomPreset(
+            id = "starter-lut-natura-1600",
+            name = "富士 Natura 1600",
+            stockName = "富士 Natura 1600 · 月光",
+            recipe = FilmRecipe(
+                stockUid = "lut:sfl_fuji_natura_1600",
+                paperId = "lut_standard",
+                grainAmount = 0.38f,
+                halationAmount = 0.22f,
                 gate = FilmGate.GATE_135,
                 captureMode = CapturePipelineMode.SPECTRAL_RAW,
                 smartExposureEnabled = true
@@ -225,34 +260,6 @@ class PresetRepository(context: Context) {
                 grainAmount = 0.35f,
                 halationAmount = 0.20f,
                 gate = FilmGate.GATE_135,
-                captureMode = CapturePipelineMode.SPECTRAL_RAW,
-                smartExposureEnabled = true
-            )
-        ),
-        CustomPreset(
-            id = "starter-dazz-classic-u",
-            name = "经典暖调 U",
-            stockName = "经典暖调 U",
-            recipe = FilmRecipe(
-                stockUid = "drt:dazz_classic_u",
-                paperId = "drt_standard",
-                grainAmount = 0.35f,
-                halationAmount = 0.22f,
-                gate = FilmGate.GATE_135,
-                captureMode = CapturePipelineMode.SPECTRAL_RAW,
-                smartExposureEnabled = true
-            )
-        ),
-        CustomPreset(
-            id = "starter-ccd-2006",
-            name = "千禧冷调 CCD",
-            stockName = "冷调 CCD 2006",
-            recipe = FilmRecipe(
-                stockUid = "drt:ccd_sony_2006",
-                paperId = "drt_standard",
-                grainAmount = 0.30f,
-                halationAmount = 0.20f,
-                gate = FilmGate.FULL,
                 captureMode = CapturePipelineMode.SPECTRAL_RAW,
                 smartExposureEnabled = true
             )

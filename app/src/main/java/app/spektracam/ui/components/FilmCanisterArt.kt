@@ -100,10 +100,44 @@ object FilmLiveryRegistry {
             )
         }
 
+        // Studio-Crafted 3D LUT Looks: Sleek obsidian-and-gold 33^3 studio film canister livery
+        if (stock.engine == EngineType.CUSTOM_LUT) {
+            val acc = Color(stock.accentColorHex)
+            val tag = app.spektracam.engine.CustomLutEngine.shortTagFor(stock.stockId)
+            val bandLuma = 0.299f * acc.red + 0.587f * acc.green + 0.114f * acc.blue
+            val bandInkColor = if (bandLuma < 0.52f) Color(0xFFF5EFE6) else Color(0xFF141316)
+            return FilmCanisterLivery(
+                bodyTop = Color(0xFF1E1D24),
+                bodyBottom = Color(0xFF101015),
+                bandColor = acc,
+                accentStripe = Color(0xFFF5EFE6),
+                labelInk = Color(0xFFF5EFE6),
+                bandInk = bandInkColor,
+                brandCode = "TRED LUT",
+                shortTitle = tag,
+                isoCode = "33"
+            )
+        }
+
         // Direct-Shoot Looks: Restored Iconic v1.0 3D Metallic 35mm Film Canister!
         // Every single digital look gets its own tactile brushed-metal cylindrical canister,
         // protruding spool hub, film leader tongue with sprockets, signature stripe & classic typography!
         if (stock.engine == EngineType.OPEN_CAMERA) {
+            if (id == app.spektracam.engine.OpenDrtCameraEngine.ORIGINAL_DIRECT_ID) {
+                return FilmCanisterLivery(
+                    bodyTop = Color(0xFF2B2E36),
+                    bodyBottom = Color(0xFF14161B),
+                    bandColor = Color(0xFFE6E9EF),
+                    accentStripe = Color(0xFF8E96A4),
+                    labelInk = Color(0xFFF3F5F8),
+                    bandInk = Color(0xFF121418),
+                    brandCode = "CAMERA",
+                    shortTitle = "原图",
+                    isoCode = "0",
+                    isCinemaRoll = false,
+                    isOpticalLens = false
+                )
+            }
             val acc = Color(stock.accentColorHex)
             val isLight = stock.category == app.spektracam.model.FilmCategory.CLEAR_AIRY
             val isFuji = stock.category == app.spektracam.model.FilmCategory.FUJI_SIM
@@ -967,6 +1001,7 @@ fun RealisticCanisterGraphic(
                 EngineType.OPEN_CAMERA -> Color(0xFFD5D2C8)
                 EngineType.SPEKTRALAB -> Color(0xFFD4A955)
                 EngineType.FOTUFILM -> Color(0xFF8AB89B)
+                EngineType.CUSTOM_LUT -> Color(0xFFE5C185)
             }
             val badgeText = engine.shortBadge
             Box(

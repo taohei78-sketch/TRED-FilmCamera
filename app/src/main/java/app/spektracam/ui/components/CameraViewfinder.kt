@@ -112,6 +112,10 @@ fun CameraViewfinder(
     aeAfLocked: Boolean = false,
     splitCompareEnabled: Boolean = false,
     splitComparePosition: Float = 0.50f,
+    tiltShiftMode: app.spektracam.model.TiltShiftMode = app.spektracam.model.TiltShiftMode.OFF,
+    tiltShiftCenter: Float = 0.50f,
+    tiltShiftBandWidth: Float = 0.22f,
+    showTiltShiftGuide: Boolean = false,
     timerCountdownRemaining: Int = 0,
     onCancelTimerCountdown: () -> Unit = {},
     onboardingTargets: OnboardingTargetsState? = null,
@@ -224,8 +228,18 @@ fun CameraViewfinder(
             }
         }
 
-        // Publish exact visible rounded-gate Rect (never includes outer black margins or Retro canister space!)
+        // Publish exact visible rounded-gate Rect to BOTH Onboarding AND OpenGL Tilt-Shift uGateRect
+        // so Tilt-Shift top & bottom blur are 100% symmetric and aligned with dashed guide lines!
+        var localRenderer by remember { mutableStateOf<FilmPreviewRenderer?>(null) }
         var stageRootOffset by remember { mutableStateOf(Offset.Zero) }
+        LaunchedEffect(localRenderer, stageW, availH, targetFrameW, targetFrameH) {
+            val r = localRenderer
+            if (r != null && targetFrameW > 10f && targetFrameH > 10f) {
+                val left = (stageW - targetFrameW) * 0.5f
+                val top = (availH - targetFrameH) * 0.5f
+                r.updateViewfinderGateRect(left, top, targetFrameW, targetFrameH)
+            }
+        }
         LaunchedEffect(stageRootOffset, stageW, availH, targetFrameW, targetFrameH, onboardingTargets) {
             if (onboardingTargets != null && stageW > 10f && targetFrameW > 10f && targetFrameH > 10f) {
                 val l = stageRootOffset.x + (stageW - targetFrameW) * 0.5f
@@ -309,6 +323,32 @@ fun CameraViewfinder(
                         setEGLConfigChooser(RecordableEglConfigChooser())
                         setZOrderOnTop(false)
                         setZOrderMediaOverlay(false)
+                        // Android 11+ (API 30+): tell SurfaceFlinger this 30fps camera preview layer has
+                        // NO frame-rate preference (0f) so it NEVER down-votes the 120Hz Compose UI to 60Hz!
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                            holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                                private fun clearVote(s: android.view.Surface?) {
+                                    if (s == null || !s.isValid) return
+                                    runCatching {
+                                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                            s.setFrameRate(
+                                                0f,
+                                                android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+                                                android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+                                            )
+                                        } else {
+                                            s.setFrameRate(
+                                                0f,
+                                                android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+                                            )
+                                        }
+                                    }
+                                }
+                                override fun surfaceCreated(h: android.view.SurfaceHolder) = clearVote(h.surface)
+                                override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, ht: Int) = clearVote(h.surface)
+                                override fun surfaceDestroyed(h: android.view.SurfaceHolder) = Unit
+                            })
+                        }
                         val renderer = FilmPreviewRenderer(
                             onSurfaceTextureReady = onSurfaceTextureReady,
                             requestRenderCallback = { runCatching { requestRender() } },
@@ -317,6 +357,7 @@ fun CameraViewfinder(
                         )
                         setRenderer(renderer)
                         renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
+                        localRenderer = renderer
                         onRendererCreated(renderer)
                     }
                 }
@@ -650,6 +691,44 @@ fun CameraViewfinder(
                     }
 
                     // Shutter blackout inside active capture box (gives tactile confirmation of frameline crop!)
+                    // Subtle Optical Tilt-Shift Focus-Plane Guide Lines (shown while adjusting Tilt-Shift)
+                    if (showTiltShiftGuide && tiltShiftMode != app.spektracam.model.TiltShiftMode.OFF) {
+                        val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(12f, 9f), 0f)
+                        val guideColor = Color(0xFFE8B84B).copy(alpha = 0.85f)
+                        val centerColor = Color(0xFFE8B84B).copy(alpha = 0.30f)
+                        val halfB = tiltShiftBandWidth.coerceIn(0.08f, 0.42f) * 0.5f
+                        when (tiltShiftMode) {
+                            app.spektracam.model.TiltShiftMode.HORIZONTAL -> {
+                                val cy = top + fh * tiltShiftCenter.coerceIn(0.15f, 0.85f)
+                                val y1 = (cy - fh * halfB).coerceIn(top + 4f, top + fh - 4f)
+                                val y2 = (cy + fh * halfB).coerceIn(top + 4f, top + fh - 4f)
+                                drawLine(guideColor, Offset(left, y1), Offset(left + fw, y1), 1.25.dp.toPx(), pathEffect = dash)
+                                drawLine(guideColor, Offset(left, y2), Offset(left + fw, y2), 1.25.dp.toPx(), pathEffect = dash)
+                                drawLine(centerColor, Offset(left + 12.dp.toPx(), cy), Offset(left + fw - 12.dp.toPx(), cy), 0.75.dp.toPx())
+                            }
+                            app.spektracam.model.TiltShiftMode.VERTICAL -> {
+                                val cx = left + fw * tiltShiftCenter.coerceIn(0.15f, 0.85f)
+                                val x1 = (cx - fw * halfB).coerceIn(left + 4f, left + fw - 4f)
+                                val x2 = (cx + fw * halfB).coerceIn(left + 4f, left + fw - 4f)
+                                drawLine(guideColor, Offset(x1, top), Offset(x1, top + fh), 1.25.dp.toPx(), pathEffect = dash)
+                                drawLine(guideColor, Offset(x2, top), Offset(x2, top + fh), 1.25.dp.toPx(), pathEffect = dash)
+                                drawLine(centerColor, Offset(cx, top + 12.dp.toPx()), Offset(cx, top + fh - 12.dp.toPx()), 0.75.dp.toPx())
+                            }
+                            app.spektracam.model.TiltShiftMode.RADIAL -> {
+                                val cx = left + fw * 0.5f
+                                val cy = top + fh * tiltShiftCenter.coerceIn(0.15f, 0.85f)
+                                val rad = (minOf(fw, fh) * halfB * 1.15f).coerceAtLeast(24.dp.toPx())
+                                drawCircle(
+                                    color = guideColor,
+                                    radius = rad,
+                                    center = Offset(cx, cy),
+                                    style = Stroke(width = 1.25.dp.toPx(), pathEffect = dash)
+                                )
+                            }
+                            else -> Unit
+                        }
+                    }
+
                     if (shutterAlpha.value > 0.01f) {
                         if (drawFrameline) {
                             framelineBoxPath.reset()

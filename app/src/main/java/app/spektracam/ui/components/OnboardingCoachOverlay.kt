@@ -510,17 +510,16 @@ fun OnboardingCoachOverlay(
             if (step.target == OnboardingTarget.MODE_DIAL) {
                 val swipeSpan = 26.dp.toPx()
                 val fx = (l + r) * 0.5f + (gesturePhase - 0.5f) * 2f * swipeSpan
-                val fy = b + 11.dp.toPx()
-                if (fy < size.height - navBotPx - 8.dp.toPx()) {
-                    drawLine(
-                        Color(0xFFE8B84B).copy(alpha = 0.40f),
-                        Offset((l + r) * 0.5f - swipeSpan, fy),
-                        Offset((l + r) * 0.5f + swipeSpan, fy),
-                        1.5.dp.toPx(),
-                        cap = StrokeCap.Round
-                    )
-                    drawCircle(Color(0xFFE8B84B), radius = 4.dp.toPx(), center = Offset(fx, fy))
-                }
+                val belowY = b + 11.dp.toPx()
+                val fy = if (belowY < size.height - navBotPx - 8.dp.toPx()) belowY else (t - 11.dp.toPx()).coerceAtLeast(16.dp.toPx())
+                drawLine(
+                    Color(0xFFE8B84B).copy(alpha = 0.40f),
+                    Offset((l + r) * 0.5f - swipeSpan, fy),
+                    Offset((l + r) * 0.5f + swipeSpan, fy),
+                    1.5.dp.toPx(),
+                    cap = StrokeCap.Round
+                )
+                drawCircle(Color(0xFFE8B84B), radius = 4.dp.toPx(), center = Offset(fx, fy))
             }
         }
 

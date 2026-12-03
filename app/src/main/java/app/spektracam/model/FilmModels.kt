@@ -8,7 +8,11 @@ import java.util.UUID
 enum class EngineType(val displayName: String, val shortBadge: String) {
     OPEN_CAMERA("数码直出", "直出"),
     SPEKTRALAB("暗房胶片", "暗房"),
-    FOTUFILM("银盐胶卷", "银盐")
+    FOTUFILM("银盐胶卷", "银盐"),
+    CUSTOM_LUT("特调 LUT", "LUT");
+
+    val isDirectDigital: Boolean
+        get() = this == OPEN_CAMERA || this == CUSTOM_LUT
 }
 
 enum class FilmCategory(val label: String) {
@@ -26,23 +30,30 @@ enum class FilmCategory(val label: String) {
 }
 
 /**
- * Curated Recommended Looks order — CineStill 800T & Fujifilm C200 always lead at #1 and #2!
+ * Curated Recommended Looks order — led by flagship CineStill 800T & Fujifilm C200,
+ * followed by top datasheet-measured Spectral 3D LUTs (Agfa Vista 100, Natura 1600, FP-100C, etc.)
+ * and classic physical spectral darkroom & silver-halide film stocks.
  */
 object RecommendedLookCatalog {
     val ORDERED_UIDS: List<String> = listOf(
+        // Flagship Physical Darkroom Classics (#1 & #2)
         "spk:cinestill_800t",
         "spk:fujifilm_c200",
-        "drt:gloam_airy_sea",
-        "drt:fuji_classic_neg",
-        "spk:kodak_gold_200",
-        "drt:ccd_sony_2006",
-        "drt:gloam_ivory_milk",
+        // Top Datasheet-Measured Spectral 3D LUTs
+        "lut:sfl_agfa_vista_100",
+        "lut:sfl_fuji_natura_1600",
+        "lut:sfl_fuji_fp100c",
+        "lut:sfl_portra800_duraflex",
+        "lut:sfl_vision3_3513di",
+        "lut:sfl_fuji_pro_160s",
+        "lut:sfl_eterna_vivid_3523",
+        "lut:sfl_ektachrome_radiance",
+        "lut:sfl_kodak_5277_320t",
+        "lut:sfl_kodak_vericolor_iii",
+        // Classic Physical Spectral Darkroom & Silver-Halide Stocks
         "spk:kodak_portra_400",
-        "drt:ricoh_grd_positive",
-        "drt:gloam_peach_mist",
-        "drt:fuji_reala_ace",
-        "drt:cine_golden_sunset",
-        "drt:dazz_classic_u",
+        "spk:kodak_gold_200",
+        "spk:kodak_vision3_200t",
         "spk:fujifilm_pro_400h",
         "fotu:vision250d",
         "spk:ilford_hp5_plus_400"
@@ -75,22 +86,50 @@ enum class ShutterSoundProfile(
     SILENT("静音", "关闭快门声，安静拍摄", isSilent = true)
 }
 
+enum class VideoCodecFormat(
+    val label: String,
+    val shortLabel: String,
+    val mimeType: String
+) {
+    HEVC("HEVC (H.265 · 推荐)", "HEVC", "video/hevc"),
+    AVC("AVC (H.264 · 高兼容)", "H.264", "video/avc")
+}
+
+enum class VideoBitratePreset(
+    val label: String,
+    val shortLabel: String,
+    val scaleFactor: Float
+) {
+    STANDARD("标准", "标准", 1.0f),
+    HIGH("高画质", "高画质", 1.50f),
+    MAX("极清最高", "极清", 2.20f),
+    CUSTOM("自定义", "自定义", 1.0f)
+}
+
 enum class VideoResolution(
     val label: String,
     val longEdgePx: Int,
     val baseBitrate30Fps: Int
 ) {
-    HD_720("720P", 1280, 5_500_000),
-    FHD_1080("1080P", 1920, 12_000_000),
-    UHD_4K("4K", 3840, 26_000_000);
+    HD_720("720P", 1280, 12_000_000),
+    FHD_1080("1080P", 1920, 24_000_000),
+    UHD_4K("4K", 3840, 55_000_000);
 
-    fun bitrateFor(fps: VideoFrameRate): Int {
-        val factor = when (fps) {
+    fun bitrateFor(
+        fps: VideoFrameRate,
+        preset: VideoBitratePreset = VideoBitratePreset.MAX,
+        customMbps: Int = 60
+    ): Int {
+        if (preset == VideoBitratePreset.CUSTOM) {
+            return customMbps.coerceIn(10, 150) * 1_000_000
+        }
+        val fpsFactor = when (fps) {
             VideoFrameRate.FPS_24 -> 0.90f
             VideoFrameRate.FPS_30 -> 1.00f
             VideoFrameRate.FPS_60 -> 1.48f
         }
-        return (baseBitrate30Fps * factor).toInt()
+        return (baseBitrate30Fps * fpsFactor * preset.scaleFactor).toInt()
+            .coerceIn(8_000_000, 150_000_000)
     }
 }
 
@@ -99,6 +138,14 @@ enum class VideoFrameRate(val label: String, val shortLabel: String, val fps: In
     FPS_30("30帧 · 标准", "30", 30),
     FPS_60("60帧 · 流畅", "60", 60)
 }
+
+data class FilmCatalogMemory(
+    val engineFilter: EngineType? = null,
+    val categoryFilter: FilmCategory = FilmCategory.RECOMMENDED,
+    val favoritesOnly: Boolean = false,
+    val recentsOnly: Boolean = false,
+    val hasUserVisited: Boolean = false
+)
 
 data class FilmStock(
     val uid: String,           // "drt:<id>", "spk:<id>", or "fotu:<id>"
@@ -230,6 +277,49 @@ data class CameraLensOption(
     val isOpticalNative: Boolean = false
 )
 
+enum class TiltShiftMode(
+    val label: String,
+    val shortLabel: String,
+    val shaderIndex: Int
+) {
+    OFF("关闭", "关", 0),
+    HORIZONTAL("横向移轴", "横", 1),
+    VERTICAL("竖向移轴", "竖", 2),
+    RADIAL("环形聚焦", "环", 3)
+}
+
+/**
+ * 1:1 Apple iPhone 16/17 Photographic Styles Presets (5 Undertones + 9 Moods + Standard).
+ * Coordinates use normalized [-1..+1] (displayed as -100..+100) and Palette [0..1] (0..100).
+ */
+enum class AppleStylePreset(
+    val label: String,
+    val group: String,
+    val defaultTone: Float,
+    val defaultColor: Float,
+    val defaultPalette: Float,
+    val swatchHex: Long,
+    val isMono: Boolean = false
+) {
+    STANDARD("标准", "默认", 0.00f, 0.00f, 0.00f, 0xFF9E9EA6),
+    // Undertones (底色)
+    COOL_ROSE("冷玫瑰", "底色", 0.08f, -0.06f, 0.55f, 0xFFE5A4B4),
+    NEUTRAL("中性", "底色", 0.04f, -0.08f, 0.50f, 0xFFD2D4DA),
+    ROSE_GOLD("玫瑰金", "底色", 0.05f, 0.08f, 0.55f, 0xFFE6B19A),
+    GOLD("金色", "底色", 0.02f, 0.14f, 0.55f, 0xFFE5C175),
+    AMBER("琥珀色", "底色", -0.06f, 0.22f, 0.60f, 0xFFD9954E),
+    // Moods (氛围)
+    VIBRANT("鲜明", "氛围", 0.06f, 0.34f, 0.60f, 0xFFFF8C42),
+    NATURAL("自然", "氛围", -0.04f, 0.04f, 0.50f, 0xFF7CB48C),
+    LUMINOUS("明朗", "氛围", 0.28f, 0.08f, 0.60f, 0xFFF3E2B3),
+    DRAMATIC("戏剧", "氛围", -0.34f, 0.12f, 0.65f, 0xFF5B6B82),
+    QUIET("静谧", "氛围", -0.18f, -0.26f, 0.60f, 0xFF6B7F8E),
+    COZY("舒适", "氛围", 0.08f, 0.10f, 0.60f, 0xFFD6A87C),
+    ETHEREAL("空灵", "氛围", 0.38f, -0.18f, 0.65f, 0xFFDCE4F2),
+    MUTED_BW("柔和黑白", "氛围", 0.10f, 0.00f, 0.85f, 0xFF9A9AA0, isMono = true),
+    STARK_BW("强烈黑白", "氛围", -0.26f, 0.00f, 0.90f, 0xFF3E3E44, isMono = true)
+}
+
 data class FilmRecipe(
     val stockUid: String = "spk:cinestill_800t",
     val paperId: String = "kodak_2383",
@@ -249,7 +339,17 @@ data class FilmRecipe(
     val dateStampStyle: DateStampStyle = DateStampStyle.OFF,
     val captureMode: CapturePipelineMode = CapturePipelineMode.SPECTRAL_RAW,
     val smartExposureEnabled: Boolean = true,
-    val dynamicRangeLevel: DynamicRangeLevel = DynamicRangeLevel.STANDARD
+    val dynamicRangeLevel: DynamicRangeLevel = DynamicRangeLevel.STANDARD,
+    // Studio Optical Tilt-Shift Miniature ("小人国") controls
+    val tiltShiftMode: TiltShiftMode = TiltShiftMode.OFF,
+    val tiltShiftCenter: Float = 0.50f,
+    val tiltShiftBandWidth: Float = 0.22f,
+    val tiltShiftBlur: Float = 0.72f,
+    // 1:1 Apple Photographic Styles Control Pad ("苹果调色盘")
+    val appleStylePreset: AppleStylePreset = AppleStylePreset.STANDARD,
+    val appleTone: Float = 0f,            // Y-axis: -1.0 (-100) .. +1.0 (+100)
+    val appleColor: Float = 0f,           // X-axis: -1.0 (-100) .. +1.0 (+100)
+    val applePalette: Float = 0f          // Bottom bar: 0.0 (0) .. 1.0 (100) — style/richness intensity
 ) {
     companion object {
         const val EXIF_PLATE_STOCK = 1 shl 0
@@ -266,6 +366,12 @@ data class FilmRecipe(
             rebateEnabled -> FilmRebateStyle.KODAK_35MM
             else -> FilmRebateStyle.OFF
         }
+
+    val isApplePaletteActive: Boolean
+        get() = appleStylePreset != AppleStylePreset.STANDARD ||
+            kotlin.math.abs(appleTone) > 0.01f ||
+            kotlin.math.abs(appleColor) > 0.01f ||
+            applePalette > 0.01f
 
     fun approxKelvin(): Int = (5500f + warmth.coerceIn(-1f, 1f) * 3000f).toInt()
 }
@@ -313,7 +419,10 @@ data class DevelopJob(
     val errorMessage: String? = null,
     val exifSummary: String = "",
     val mediaStoreUri: String? = null,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val gpsLatitude: Double? = null,
+    val gpsLongitude: Double? = null,
+    val gpsAltitude: Double? = null
 ) {
     val isDoubleExposure: Boolean
         get() = !secondSourcePath.isNullOrBlank() && doubleExposureMode != null

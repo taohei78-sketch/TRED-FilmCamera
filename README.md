@@ -10,8 +10,8 @@
 [![License](https://img.shields.io/github/license/taohei78-sketch/TRED-FilmCamera?style=flat-square&color=2563EB)](LICENSE)
 [![GitHub stars](https://img.shields.io/github/stars/taohei78-sketch/TRED-FilmCamera?style=social)](https://github.com/taohei78-sketch/TRED-FilmCamera/stargazers)
 [![Android](https://img.shields.io/badge/Android-8.0%2B%20(arm64--v8a)-18181B?style=flat-square&logo=android&logoColor=3DDC84)](#快速下载与安装)
-[![Engines](https://img.shields.io/badge/Engines-Vulkan%20%2B%20Halide%20%2B%20OpenDRT-27272A?style=flat-square)](#三引擎色彩与渲染架构)
-[![Looks](https://img.shields.io/badge/Film%20%26%20Looks-104%20Styles-C94A38?style=flat-square)](#104-款三引擎风格与胶卷库)
+[![Engines](https://img.shields.io/badge/Engines-Vulkan%20%2B%20Halide%20%2B%20OpenDRT%20%2B%203D%20LUT-27272A?style=flat-square)](#四引擎色彩与渲染架构)
+[![Looks](https://img.shields.io/badge/Film%20%26%20Looks-127%20Styles-C94A38?style=flat-square)](#127-款四引擎风格与胶卷库)
 
 [快速下载](#快速下载与安装)
 ·
@@ -21,7 +21,7 @@
 ·
 [核心亮点](#核心亮点一览)
 ·
-[三引擎架构](#三引擎色彩与渲染架构)
+[四引擎架构](#四引擎色彩与渲染架构)
 ·
 [全品牌实况](#全品牌实况照片与-1s6s-动态拨尺)
 ·
@@ -39,7 +39,7 @@
 
 **TRED** 是一款专为 Android 打造的**原生直拍物理光谱胶片相机**（非修图导入套壳）。
 
-不同于传统滤镜相机单纯套用 2D 调色，TRED 将 **SpektraLab Vulkan GPU**、**Fotufilm Halide CPU** 两套真实 81 波长物理光谱胶片引擎与自研 **OpenDRT 光影数码直出引擎**直接接入 **Camera2 12-bit RAW + OpenGL ES 3.0 60/120fps 实时取景管线**，配合后台非阻塞暗房冲洗队列、**全品牌兼容 1s–6s 实况照片（Motion Photo 1.0）**、**先叠光后显影物理双重曝光**、**120fps GPU 实时专业暗房修图**与 **13 款 1:1 真实物理冲扫胶片黑边**，实现抬手即拍、所见即所得、按下快门即刻出片。
+不同于传统滤镜相机单纯套用 2D 调色，TRED 将 **SpektraLab Vulkan GPU**、**Fotufilm Halide CPU** 两套真实 81 波长物理光谱胶片引擎、**16-bit 33³ 四面体特调 3D LUT 引擎**与自研 **OpenDRT 光影数码直出引擎**直接接入 **Camera2 12-bit RAW + OpenGL ES 3.0 60/120fps 实时取景管线**，配合后台多核并行暗房冲洗队列、**1:1 苹果液态玻璃调色盘**、**线性光光学移轴（小人国）**、**真硬件 4K 60fps HEVC 高码率视频**、**全品牌兼容 1s–6s 实况照片（Motion Photo 1.0）**、**先叠光后显影物理双重曝光**、**120fps GPU 实时专业暗房修图**与 **13 款 1:1 真实物理冲扫胶片黑边**，实现抬手即拍、所见即所得、按下快门即刻出片。
 
 ## 快速下载与安装
 
@@ -110,7 +110,10 @@
 
 | 模块 | 核心特性与工程亮点 |
 | --- | --- |
-| **三引擎 104 款风格库 & 星标收藏** | 完整保留 **25 支 SpektraLab 暗房胶片** + **47 支 Fotufilm 银盐胶卷**，并新增 **32 款 OpenDRT 数码直出风格**（清透直出 / 经典相机 / 富士配方 / 电影夜色），内置「精选推荐」（`CineStill 800T`、`Fujifilm C200` 领衔）、**★ 星标收藏置顶**与自定义配方预设库。 |
+| **四引擎 127 款风格库 · 特调 LUT 置顶 · 原图直出** | 内置置顶的 **22 款 16-bit 33³ 特调/光谱实测 3D LUT** + **25 支 SpektraLab 暗房胶片** + **47 支 Fotufilm 银盐胶卷** + **33 款 OpenDRT 数码直出（含零滤镜「普通拍摄 · 原图直出」）**，支持常用胶卷位置记忆、「精选推荐」（`CineStill 800T`、`Fujifilm C200`、爱克发 Vista 100 等领衔）与 **★ 星标收藏置顶**。 |
+| **1:1 苹果液态玻璃调色盘 & 光学移轴（小人国）** | 专属独立界面的 15 款摄影风格（5 底色 + 9 氛围 + 标准）+ 9×9 色调/颜色点阵 + 调色板浓度滑块，全画幅自适应与 120fps 丝滑转场；内置线性光圆形光圈光学移轴虚化（横/竖/斜三向控制、一键关闭）。 |
+| **真硬件 4K 60fps HEVC 高码率视频 & 全界面 120Hz 解锁** | 独立视频 Session + 硬件优先 HEVC (H.265) / AVC (H.264) 编码，支持 `720P / 1080P / 4K` × `24 / 30 / 60fps` 与最高/自定义 `10–150 Mbps` 码率；解除 Android 相机页 60Hz 锁帧，设置/胶卷库/相册全速 120Hz 丝滑流畅。 |
+| **夜景纯净 MFNR 降噪 · 4× 多核并行提速 · 完整 EXIF / GPS** | 日光保持 12-bit RAW 纯正胶片感，暗光夜景自动启用硬件多帧 MFNR 与影调降噪；多核并行 + 单次内存融合提速 `3.5–4.5×`；全 4 引擎完整保留相机 EXIF 参数，并支持隐私优先的「照片位置信息」独立开关（默认关闭）。 |
 | **像素级光学聚光灯新手引导** | 首次进入相机自动播放 6 步暗房聚光灯导览，实时测量每个真实按钮坐标零偏移精准高亮，内含取景器对焦/调曝光与模式拨盘动态手势演示，可随时跳过或在设置中重播。 |
 | **胶片配方口令 & 4:5 暗房配方卡片** | 支持将当前胶卷、相纸、色温、曝光、颗粒、光晕与边框一键复制为 `TRED1:` 短口令，或导出 **1080×1350 4:5 暗房齿孔配方海报卡片**分享给好友/小红书，粘贴整段文案即可一键复刻同款色彩。 |
 | **定时自拍 · 电子水平仪 · 老机型深度兼容** | 内置 `3s / 5s / 10s` 延迟倒计时（带合成机械滴答声）与极细居中电子水平仪（±0.85° 水平亮暖金轻震）；深度兼容 Android 8–11（MIUI 等老系统）与老旧 Mali GPU 自动无缝兜底至纯 CPU 物理光谱显影。 |
@@ -128,31 +131,29 @@
 
 ---
 
-## 三引擎色彩与渲染架构
+## 四引擎色彩与渲染架构
 
 ```mermaid
 flowchart LR
-    A["Camera2 Pro\n12-bit RAW DNG / 16MP JPEG\n多摄物理镜头 + 2阶闪光测光"] --> B["OpenGL ES 3.0 实时取景器\n17³ 3D LUT + 0ms 色温 + 柔光\n双纹理快照 FBO 无缝切焦"]
+    A["Camera2 Pro\n12-bit RAW DNG / 16MP MFNR JPEG\n多摄物理镜头 + 2阶闪光测光"] --> B["OpenGL ES 3.0 实时取景器\n17³ 3D LUT + 0ms 色温 + 调色盘 + 移轴\n双纹理快照 FBO 无缝切焦/切模式"]
     B --> C{"拍摄模式"}
-    C -- "照片 / 重曝" --> D["三色彩引擎后台暗房队列"]
+    C -- "照片 / 重曝" --> D["四色彩引擎多核并行暗房队列"]
     C -- "实况 1s-6s" --> E["MediaCodec GPU 30fps MP4\n+ Motion Photo 1.0 6品牌封装"]
-    C -- "滤镜视频" --> F["MediaCodec GPU H.264 + AAC\n720P/1080P/4K · 24/30/60fps"]
+    C -- "滤镜视频" --> F["硬件 HEVC (H.265) / H.264 + AAC\n720P/1080P/4K · 24/30/60fps · 10-150Mbps"]
+    D --> D0["特调 3D LUT 引擎\n22 款 16-bit 33³ 四面体插值"]
     D --> D1["SpektraLab Vulkan GPU\n25 支暗房胶片 · 9 种相纸 · RFC-023"]
     D --> D2["Fotufilm Halide CPU\n47 支实测银盐胶卷 · 14 种媒介"]
-    D --> D3["OpenDRT 光影相机引擎\n32 款数码直出 · 6 种光学质感"]
-    D1 & D2 & D3 --> G["13 款 1:1 胶片黑边 / 画廊白框\n& 系统相册 MediaStore 同步"]
+    D --> D3["OpenDRT 光影相机引擎\n33 款数码直出（含原图直出）· 6 种质感"]
+    D0 & D1 & D2 & D3 --> G["13 款 1:1 胶片黑边 / 画廊白框\n完整 EXIF / 可选 GPS & 相册同步"]
     E --> G
 ```
 
-### 104 款三引擎风格与胶卷库
+### 127 款四引擎风格与胶卷库
 
-- **数码直出（32 款 · OpenDRT 光影引擎）**：融合 OpenDRT 高光色度内收、darktable 三区色彩平衡、Filmulator 局部空气感微反差、RawTherapee/ART 肤色天空 HSL 塑形与真实 `1/4 黑柔雾` 光晕扩散：
-  - **清透直出**：海盐清透、奶油冷白、晨光水感、柔雾蜜桃、东京日和、极光透蓝
-  - **经典相机**：Classic U、CPM35、冷调 CCD、复古卡片 IXUS、理光正片 GRD、理光负片、FQS、D Classic、清透拍立得、徕卡德味 Chrome、徕卡纪实 Eternal、哈苏自然色彩 HNCS
-  - **富士配方**：Classic Neg (NC)、Classic Chrome (CC)、Reala Ace、Nostalgic Neg、Astia 柔美、Pro Neg Hi、Velvia 鲜艳、Acros 黑白
-  - **电影夜色**：港风王家卫、青橙电影、落日熔金、蓝调时刻、黑柔夜色、森山大道
-- **暗房胶片（25 款 · SpektraLab Vulkan GPU）**：含 `CineStill 800T`、`Kodak Gold 200`、`Portra 400`、`Ektar 100`、`Tri-X 400` 等经典彩色负片与实测黑白卷，配合 9 种相纸与 C++ RFC-023 `sceneLatitude` 宽容度求解器。
-- **银盐胶卷（47 款 · Fotufilm Halide CPU）**：含 `Fujifilm C200`、`Superia 400`、`Pro 400H`、`Velvia 50`、`Ilford HP5`、`Instax` 一次成像、电影卷与红外片，配合 14 种输出媒介。
+- **特调 LUT（22 款 · 16-bit 33³ 四面体 3D LUT 引擎）**：内置 17 款基于开源实测光谱档案计算的高精度 3D LUT（爱克发 Vista 100、富士 Natura 1600、富士 FP-100C 撕拉片、柯达 Portra 800 × 瓷面相纸、柯达 5219 × 富士 3513DI、富士 Pro 160S/160C、富士 Eterna 鲜艳、柯达 E100D 等）与 5 款 TRED 定制风格（理光 GR 负片/正片、暖阳青松负片 v4、墨绿秋影、徕卡暖金）。
+- **暗房胶片（25 款 · SpektraLab Vulkan GPU）**：纯正还原 `andreavolpato/spektrafilm` 原生染料显色（含 `CineStill 800T`、`Kodak Gold 200`、`Portra 400`、`Ektar 100`、`Tri-X 400` 等），配合 9 种相纸与 C++ RFC-023 `sceneLatitude` 宽容度求解器。
+- **银盐胶卷（47 款 · Fotufilm Halide CPU）**：完整 sRGB 色域映射与专属光学扩印相纸配对，含 `Fujifilm C200`、`Superia 400`、`Pro 400H`、`Velvia 50`、`Ilford HP5`、`Instax` 一次成像、电影卷与红外片，配合 14 种输出媒介。
+- **数码直出（33 款 · OpenDRT 光影引擎）**：含一键「**普通拍摄 · 原图直出（无滤镜）**」及 32 款数码光影风格（清透直出 / 经典相机 / 富士配方 / 电影夜色），融合 OpenDRT 高光色度内收、darktable 三区色彩平衡、Filmulator 局部空气感与真实 `1/4 黑柔雾` 光晕扩散。
 
 ---
 
@@ -231,6 +232,7 @@ gradle assembleDebug
 | [JamesQiu2005/SpektraLab](https://github.com/JamesQiu2005/SpektraLab) | Hanze Qiu | `GPL-3.0-or-later` | C++ / Vulkan / Metal 原生暗房引擎与实测黑白胶片档案 |
 | [andreavolpato/spektrafilm](https://github.com/andreavolpato/spektrafilm) | Andrea Volpato | `CC BY-SA 4.0` | 物理胶片感光/扩印模型、彩色胶片档案与相纸数据（见 [`LICENSE-SPEKTRAFILM.txt`](LICENSE-SPEKTRAFILM.txt)） |
 | [Fotufilm](https://fotufilm.com) | MUAStudio Inc. | `Apache-2.0` / `CC BY-SA 4.0` | 第二物理光谱引擎代码（Apache-2.0）与 47 支实测胶片档案（CC BY-SA 4.0） |
+| [JanLohse/spectral_film_lut](https://github.com/JanLohse/spectral_film_lut) | Jan Lohse | `MIT` | 17 款实测光谱 16-bit 33³ 胶片 3D LUT 数据生成参考 |
 | OpenDRT / darktable / Filmulator / RawTherapee & ART | Jed Smith & 开源摄影社区 | `MIT` / `GPL-3.0` | 「数码直出」色彩科学原理参考（Kotlin / GLSL 独立重写） |
 | [Android Motion Photo 1.0](https://developer.android.com/media/platform/motion-photo-format) & [LengxiQwQ/live-photo-box](https://github.com/LengxiQwQ/live-photo-box) | Google & 开源社区 | 规范参考 | 实况照片 `.MP.jpg` 容器格式与 6 大安卓厂商兼容协议参考 |
 | Aves / Immich | 开源相册社区 | `BSD` / `AGPL-3.0` | 暗房无边界网格相册与沉浸式滑动回看交互灵感 |

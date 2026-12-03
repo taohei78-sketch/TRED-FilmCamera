@@ -37,6 +37,12 @@ object OpenDrtCameraEngine {
     private const val INV_255 = 1f / 255f
     private const val LIN_LUT_N = 4096
 
+    /** Pure no-filter / no-film direct camera stock ID ("普通原图直出"). */
+    const val ORIGINAL_DIRECT_ID = "original_direct"
+    const val ORIGINAL_DIRECT_UID = "drt:$ORIGINAL_DIRECT_ID"
+
+    fun isOriginalDirect(stock: FilmStock?): Boolean = stock?.stockId == ORIGINAL_DIRECT_ID
+
     private val srgbToLin = FloatArray(256) { i ->
         val x = i / 255.0
         if (x <= 0.04045) (x / 12.92).toFloat() else ((x + 0.055) / 1.055).pow(2.4).toFloat()
@@ -104,6 +110,19 @@ object OpenDrtCameraEngine {
     )
 
     val PROFILES: List<CameraLookProfile> = listOf(
+        // ==================== 0. 普通无滤镜原图直出 (ORIGINAL_DIRECT) ====================
+        CameraLookProfile(
+            id = ORIGINAL_DIRECT_ID,
+            name = "原图直出 · 无滤镜",
+            brand = "原图",
+            subtitle = "关闭全部胶卷与滤镜，保留手机相机纯净真实画面",
+            category = FilmCategory.CLEAR_AIRY,
+            accentHex = 0xFFE5E7EB,
+            exposureBoostEv = 0f, contrast = 1.0f, shadowLift = 0f, highlightRoll = 1.0f,
+            blackPoint = 0f, saturation = 1.0f, vibrance = 0f, skinGlowLift = 0f,
+            skyHueShift = 0f, skySatBoost = 0f, skyLumBoost = 0f,
+            clarity = 0f, bloomAmount = 0f, vignette = 0f, defaultGrainScale = 0f
+        ),
         // ==================== 1. 清透日常系列 (CLEAR_AIRY) ====================
         CameraLookProfile(
             id = "gloam_airy_sea",
@@ -675,7 +694,7 @@ object OpenDrtCameraEngine {
      * for the active look & optical finish medium so the viewfinder matches finished prints at 60fps!
      */
     fun liveOpticalParams(stock: FilmStock?, recipe: FilmRecipe): FloatArray {
-        if (stock == null || stock.engine != EngineType.OPEN_CAMERA) {
+        if (stock == null || stock.engine != EngineType.OPEN_CAMERA || isOriginalDirect(stock)) {
             return floatArrayOf(0f, 1f, 1f, 1f, 0f)
         }
         val p = getProfile(stock.stockId)
@@ -732,20 +751,24 @@ object OpenDrtCameraEngine {
         val gb = gains[2]
         val w = bitmap.width
         val h = bitmap.height
-        val row = IntArray(w)
-        for (y in 0 until h) {
-            bitmap.getPixels(row, 0, w, 0, y, w, 1)
-            for (x in 0 until w) {
-                val p = row[x]
+        ParallelPixelExecutor.parallelRows(h, minRowsPerChunk = 64) { yStart, yEnd ->
+            val stripH = yEnd - yStart
+            val buf = IntArray(w * stripH)
+            synchronized(bitmap) {
+                bitmap.getPixels(buf, 0, w, 0, yStart, w, stripH)
+            }
+            for (i in buf.indices) {
+                val p = buf[i]
                 val lr = srgbToLin[(p shr 16) and 0xFF] * gr
                 val lg = srgbToLin[(p shr 8) and 0xFF] * gg
                 val lb = srgbToLin[p and 0xFF] * gb
-                // Soft shoulder prevent channel clipping
                 val peak = max(lr, max(lg, lb))
                 val scale = if (peak > 0.88f) (0.88f + 0.12f * ((peak - 0.88f) / (peak - 0.76f))) / peak else 1f
-                row[x] = (0xFF shl 24) or (linByte(lr * scale) shl 16) or (linByte(lg * scale) shl 8) or linByte(lb * scale)
+                buf[i] = (0xFF shl 24) or (linByte(lr * scale) shl 16) or (linByte(lg * scale) shl 8) or linByte(lb * scale)
             }
-            bitmap.setPixels(row, 0, w, 0, y, w, 1)
+            synchronized(bitmap) {
+                bitmap.setPixels(buf, 0, w, 0, yStart, w, stripH)
+            }
         }
     }
 
@@ -754,6 +777,9 @@ object OpenDrtCameraEngine {
      * in ~30ms for instantaneous 60fps viewfinder LUT switching!
      */
     fun renderLutChart(sourceChart: Bitmap, recipe: FilmRecipe, stock: FilmStock): Bitmap {
+        if (isOriginalDirect(stock)) {
+            return sourceChart.copy(Bitmap.Config.ARGB_8888, false)
+        }
         val profile = getProfile(stock.stockId)
         val w = sourceChart.width
         val h = sourceChart.height
@@ -799,8 +825,16 @@ object OpenDrtCameraEngine {
         recipe: FilmRecipe,
         stock: FilmStock,
         smartDrActive: Boolean,
-        wasFlashFired: Boolean
+        wasFlashFired: Boolean,
+        captureIso: Int = 0
     ): Bitmap {
+        if (isOriginalDirect(stock)) {
+            val outCopy = source.copy(Bitmap.Config.ARGB_8888, true)
+            if (abs(recipe.warmth) > 0.015f || abs(recipe.tint) > 0.015f) {
+                applyKelvinWhiteBalanceToBitmap(outCopy, recipe.warmth, recipe.tint)
+            }
+            return outCopy
+        }
         val profile = getProfile(stock.stockId)
         val w = source.width
         val h = source.height
@@ -869,8 +903,14 @@ object OpenDrtCameraEngine {
             if (total > 0) {
                 val mean = (sumL / total).toFloat()
                 val brightFrac = brightCnt.toFloat() / total.toFloat()
+                // On high-ISO night / dim indoor shots, restrain blind brightness boost so shadows stay rich & noise-free!
+                val maxLift = when {
+                    captureIso >= 800 -> 0.08f
+                    captureIso >= 450 -> 0.16f
+                    else -> 0.32f
+                }
                 if (mean < 0.36f && brightFrac < 0.12f) {
-                    autoExposureLift = ((0.40f - mean) * 0.95f).coerceIn(0f, 0.32f)
+                    autoExposureLift = ((0.40f - mean) * 0.95f).coerceIn(0f, maxLift)
                 } else if (brightFrac > 0.24f) {
                     autoExposureLift = -0.14f
                 }
@@ -886,29 +926,40 @@ object OpenDrtCameraEngine {
         val strength = recipe.filmStrength.coerceIn(0f, 1f)
         val invStrength = 1f - strength
 
-        // Pass 1: Per-pixel OpenDRT + Color Balance + 6-Hue Sculptor + Kelvin WB
-        val row = IntArray(w)
-        for (y in 0 until h) {
-            source.getPixels(row, 0, w, 0, y, w, 1)
-            for (x in 0 until w) {
-                val orig = row[x]
-                val graded = gradeSinglePixel(orig, profile, evGain, effContrast, wb[0], wb[1], wb[2])
+        // Pass 1 (Multi-Core Lossless): Per-pixel OpenDRT + Color Balance + 6-Hue Sculptor + Kelvin WB
+        val wbR = wb[0]; val wbG = wb[1]; val wbB = wb[2]
+        ParallelPixelExecutor.parallelRows(h, minRowsPerChunk = 64) { yStart, yEnd ->
+            val stripH = yEnd - yStart
+            val buf = IntArray(w * stripH)
+            synchronized(source) {
+                source.getPixels(buf, 0, w, 0, yStart, w, stripH)
+            }
+            for (i in buf.indices) {
+                val orig = buf[i]
+                val graded = gradeSinglePixel(orig, profile, evGain, effContrast, wbR, wbG, wbB)
                 if (strength < 0.99f) {
                     val r = (((graded shr 16) and 0xFF) * strength + ((orig shr 16) and 0xFF) * invStrength).roundToInt()
                     val g = (((graded shr 8) and 0xFF) * strength + ((orig shr 8) and 0xFF) * invStrength).roundToInt()
                     val b = ((graded and 0xFF) * strength + (orig and 0xFF) * invStrength).roundToInt()
-                    row[x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    buf[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 } else {
-                    row[x] = graded
+                    buf[i] = graded
                 }
             }
-            out.setPixels(row, 0, w, 0, y, w, 1)
+            synchronized(out) {
+                out.setPixels(buf, 0, w, 0, yStart, w, stripH)
+            }
         }
 
         // Pass 2: Fast Spatial Optical Effects (Filmulator Clarity + Black Pro-Mist Bloom + Subtle Vignette & Organic Grain)
         val effBloom = (profile.bloomAmount * bloomMult * strength + recipe.halationAmount * 0.16f).coerceIn(0f, 0.85f)
         val effClarity = (profile.clarity * clarityMult * strength).coerceIn(0f, 0.50f)
-        val effGrain = (recipe.grainAmount * profile.defaultGrainScale * 14f).coerceIn(0f, 16f)
+        val highIsoGrainDamp = when {
+            captureIso >= 1200 -> 0.50f
+            captureIso >= 600 -> 0.72f
+            else -> 1.0f
+        }
+        val effGrain = (recipe.grainAmount * profile.defaultGrainScale * 14f * highIsoGrainDamp).coerceIn(0f, 16f)
         val effVig = (profile.vignette * strength).coerceIn(0f, 0.35f)
 
         if (effBloom > 0.02f || effClarity > 0.02f || effGrain > 0.25f || effVig > 0.01f) {
@@ -920,7 +971,8 @@ object OpenDrtCameraEngine {
                 bloomG = profile.bloomG,
                 bloomB = profile.bloomB,
                 vignette = effVig,
-                grainAmp = effGrain
+                grainAmp = effGrain,
+                isMono = stock.isMonochrome
             )
         }
 
@@ -1101,7 +1153,8 @@ object OpenDrtCameraEngine {
         bloomG: Float,
         bloomB: Float,
         vignette: Float,
-        grainAmp: Float
+        grainAmp: Float,
+        isMono: Boolean = false
     ) {
         val w = bmp.width
         val h = bmp.height
@@ -1165,94 +1218,130 @@ object OpenDrtCameraEngine {
             }
         }
 
-        val row = IntArray(w)
         val invW = 1f / w.toFloat()
         val invH = 1f / h.toFloat()
-        var rng = (System.nanoTime().toInt() xor 0x5DEECE66)
+        val baseSeed = (System.nanoTime().toInt() xor 0x5DEECE66)
 
-        for (y in 0 until h) {
-            bmp.getPixels(row, 0, w, 0, y, w, 1)
-            val ny = (y * invH - 0.5f) * 2f
-            val ny2 = ny * ny
-            val syF = (y * invH) * (sh - 1)
-            val sy0 = syF.toInt().coerceIn(0, sh - 1)
-            val sy1 = (sy0 + 1).coerceAtMost(sh - 1)
-            val fy = syF - sy0
-            val r0Off = sy0 * sw
-            val r1Off = sy1 * sw
-
+        val xIdx0 = if (needSpatial) IntArray(w) else IntArray(0)
+        val xIdx1 = if (needSpatial) IntArray(w) else IntArray(0)
+        val xFrac = if (needSpatial) FloatArray(w) else FloatArray(0)
+        if (needSpatial) {
+            val swMax = (sw - 1).toFloat()
             for (x in 0 until w) {
-                val p = row[x]
-                var r = ((p shr 16) and 0xFF) * INV_255
-                var g = ((p shr 8) and 0xFF) * INV_255
-                var b = (p and 0xFF) * INV_255
-
-                if (needSpatial) {
-                    val sxF = (x * invW) * (sw - 1)
-                    val sx0 = sxF.toInt().coerceIn(0, sw - 1)
-                    val sx1 = (sx0 + 1).coerceAtMost(sw - 1)
-                    val fx = sxF - sx0
-                    val i00 = r0Off + sx0
-                    val i10 = r0Off + sx1
-                    val i01 = r1Off + sx0
-                    val i11 = r1Off + sx1
-                    val w00 = (1f - fx) * (1f - fy)
-                    val w10 = fx * (1f - fy)
-                    val w01 = (1f - fx) * fy
-                    val w11 = fx * fy
-
-                    if (clarity > 0.02f) {
-                        val br = blurR[i00] * w00 + blurR[i10] * w10 + blurR[i01] * w01 + blurR[i11] * w11
-                        val bg = blurG[i00] * w00 + blurG[i10] * w10 + blurG[i01] * w01 + blurG[i11] * w11
-                        val bb = blurB[i00] * w00 + blurB[i10] * w10 + blurB[i01] * w01 + blurB[i11] * w11
-                        // Midtone-weighted Filmulator clarity (crisp 3D pop, zero clipped halos!)
-                        val lum = 0.299f * r + 0.587f * g + 0.114f * b
-                        val midW = (4f * lum * (1f - lum)).coerceIn(0.15f, 1f) * clarity * 0.55f
-                        r += (r - br) * midW
-                        g += (g - bg) * midW
-                        b += (b - bb) * midW
-                    }
-
-                    if (bloom > 0.02f) {
-                        val hr = (hiBlurR[i00] * w00 + hiBlurR[i10] * w10 + hiBlurR[i01] * w01 + hiBlurR[i11] * w11) * bloom * 0.62f * bloomR
-                        val hg = (hiBlurG[i00] * w00 + hiBlurG[i10] * w10 + hiBlurG[i01] * w01 + hiBlurG[i11] * w11) * bloom * 0.62f * bloomG
-                        val hb = (hiBlurB[i00] * w00 + hiBlurB[i10] * w10 + hiBlurB[i01] * w01 + hiBlurB[i11] * w11) * bloom * 0.62f * bloomB
-                        // Optical Screen-add bloom prevents clipping white highlights
-                        r = 1f - (1f - r.coerceIn(0f, 1f)) * (1f - hr.coerceIn(0f, 0.85f))
-                        g = 1f - (1f - g.coerceIn(0f, 1f)) * (1f - hg.coerceIn(0f, 0.85f))
-                        b = 1f - (1f - b.coerceIn(0f, 1f)) * (1f - hb.coerceIn(0f, 0.85f))
-                    }
-                }
-
-                if (vignette > 0.01f) {
-                    val nx = (x * invW - 0.5f) * 2f
-                    val dist2 = (nx * nx + ny2).coerceAtMost(2f)
-                    val vFactor = (1f - dist2 * vignette * 0.34f).coerceIn(0.65f, 1f)
-                    r *= vFactor
-                    g *= vFactor
-                    b *= vFactor
-                }
-
-                var ri = r * 255f
-                var gi = g * 255f
-                var bi = b * 255f
-
-                if (grainAmp > 0.25f) {
-                    rng = rng xor (rng shl 13)
-                    rng = rng xor (rng ushr 17)
-                    rng = rng xor (rng shl 5)
-                    val noise = (((rng and 0xFF) * (1f / 127.5f)) - 1f) * grainAmp
-                    ri += noise
-                    gi += noise
-                    bi += noise
-                }
-
-                row[x] = (0xFF shl 24) or
-                    (ri.roundToInt().coerceIn(0, 255) shl 16) or
-                    (gi.roundToInt().coerceIn(0, 255) shl 8) or
-                    bi.roundToInt().coerceIn(0, 255)
+                val sxF = (x * invW) * swMax
+                val sx0 = sxF.toInt().coerceIn(0, sw - 1)
+                xIdx0[x] = sx0
+                xIdx1[x] = (sx0 + 1).coerceAtMost(sw - 1)
+                xFrac[x] = sxF - sx0
             }
-            bmp.setPixels(row, 0, w, 0, y, w, 1)
+        }
+        val bR = blurR; val bG = blurG; val bB = blurB
+        val hR = hiBlurR; val hG = hiBlurG; val hB = hiBlurB
+        val sW = sw; val sH = sh
+
+        // Precompute 1024-entry organic grain envelope once per call (tiny 4KB, saves 12M sqrt() calls!)
+        val grainLut = if (grainAmp > 0.25f) FloatArray(1025) { i ->
+            val lum = i / 1024f
+            val midBell = (0.20f + 2.05f * kotlin.math.sqrt((lum * (1f - lum)).coerceAtLeast(0f))).coerceIn(0.10f, 1f)
+            val ht = ((lum - 0.68f) / 0.26f).coerceIn(0f, 1f)
+            val hiTaper = 1f - ht * ht * (3f - 2f * ht) * 0.85f
+            midBell * hiTaper
+        } else FloatArray(0)
+
+        ParallelPixelExecutor.parallelRows(h, minRowsPerChunk = 64) { yStart, yEnd ->
+            val stripH = yEnd - yStart
+            val buf = IntArray(w * stripH)
+            synchronized(bmp) {
+                bmp.getPixels(buf, 0, w, 0, yStart, w, stripH)
+            }
+
+            for (y in yStart until yEnd) {
+                val rowOff = (y - yStart) * w
+                var rng = baseSeed xor (y * -1640531527)
+                if (rng == 0) rng = 0x12345678
+                val ny = (y * invH - 0.5f) * 2f
+                val ny2 = ny * ny
+                val syF = (y * invH) * (sH - 1)
+                val sy0 = syF.toInt().coerceIn(0, sH - 1)
+                val sy1 = (sy0 + 1).coerceAtMost(sH - 1)
+                val fy = syF - sy0
+                val invFy = 1f - fy
+                val r0Off = sy0 * sW
+                val r1Off = sy1 * sW
+
+                for (x in 0 until w) {
+                    val p = buf[rowOff + x]
+                    var r = ((p shr 16) and 0xFF) * INV_255
+                    var g = ((p shr 8) and 0xFF) * INV_255
+                    var b = (p and 0xFF) * INV_255
+
+                    if (needSpatial) {
+                        val sx0 = xIdx0[x]
+                        val sx1 = xIdx1[x]
+                        val fx = xFrac[x]
+                        val invFx = 1f - fx
+                        val i00 = r0Off + sx0; val i10 = r0Off + sx1
+                        val i01 = r1Off + sx0; val i11 = r1Off + sx1
+                        val w00 = invFx * invFy; val w10 = fx * invFy
+                        val w01 = invFx * fy; val w11 = fx * fy
+
+                        if (clarity > 0.02f) {
+                            val br = bR[i00] * w00 + bR[i10] * w10 + bR[i01] * w01 + bR[i11] * w11
+                            val bg = bG[i00] * w00 + bG[i10] * w10 + bG[i01] * w01 + bG[i11] * w11
+                            val bb = bB[i00] * w00 + bB[i10] * w10 + bB[i01] * w01 + bB[i11] * w11
+                            val lum = 0.299f * r + 0.587f * g + 0.114f * b
+                            val midW = (4f * lum * (1f - lum)).coerceIn(0.15f, 1f) * clarity * 0.55f
+                            r += (r - br) * midW
+                            g += (g - bg) * midW
+                            b += (b - bb) * midW
+                        }
+
+                        if (bloom > 0.02f) {
+                            val hr = (hR[i00] * w00 + hR[i10] * w10 + hR[i01] * w01 + hR[i11] * w11) * bloom * 0.62f * bloomR
+                            val hg = (hG[i00] * w00 + hG[i10] * w10 + hG[i01] * w01 + hG[i11] * w11) * bloom * 0.62f * bloomG
+                            val hb = (hB[i00] * w00 + hB[i10] * w10 + hB[i01] * w01 + hB[i11] * w11) * bloom * 0.62f * bloomB
+                            r = 1f - (1f - r.coerceIn(0f, 1f)) * (1f - hr.coerceIn(0f, 0.85f))
+                            g = 1f - (1f - g.coerceIn(0f, 1f)) * (1f - hg.coerceIn(0f, 0.85f))
+                            b = 1f - (1f - b.coerceIn(0f, 1f)) * (1f - hb.coerceIn(0f, 0.85f))
+                        }
+                    }
+
+                    if (vignette > 0.01f) {
+                        val nx = (x * invW - 0.5f) * 2f
+                        val dist2 = (nx * nx + ny2).coerceAtMost(2f)
+                        val vFactor = (1f - dist2 * vignette * 0.34f).coerceIn(0.65f, 1f)
+                        r *= vFactor
+                        g *= vFactor
+                        b *= vFactor
+                    }
+
+                    var ri = r * 255f
+                    var gi = g * 255f
+                    var bi = b * 255f
+
+                    if (grainAmp > 0.25f) {
+                        val lumIdx = ((0.299f * r + 0.587f * g + 0.114f * b).coerceIn(0f, 1f) * 1024f).toInt()
+                        val weight = grainLut[lumIdx]
+                        rng = rng xor (rng shl 13); rng = rng xor (rng ushr 17); rng = rng xor (rng shl 5)
+                        val n1 = ((rng and 0xFF) * (1f / 127.5f)) - 1f
+                        rng = rng xor (rng shl 13); rng = rng xor (rng ushr 17); rng = rng xor (rng shl 5)
+                        val n2 = ((rng and 0xFF) * (1f / 127.5f)) - 1f
+                        val lumaNoise = (n1 + n2) * 0.50f * grainAmp * weight * 0.82f
+                        val chromaJitter = if (isMono) 0f else (((rng ushr 8) and 0xFF) * (1f / 127.5f) - 1f) * grainAmp * weight * 0.08f
+                        ri += lumaNoise + chromaJitter
+                        gi += lumaNoise
+                        bi += lumaNoise - chromaJitter * 0.7f
+                    }
+
+                    buf[rowOff + x] = (0xFF shl 24) or
+                        (ri.roundToInt().coerceIn(0, 255) shl 16) or
+                        (gi.roundToInt().coerceIn(0, 255) shl 8) or
+                        bi.roundToInt().coerceIn(0, 255)
+                }
+            }
+            synchronized(bmp) {
+                bmp.setPixels(buf, 0, w, 0, yStart, w, stripH)
+            }
         }
     }
 

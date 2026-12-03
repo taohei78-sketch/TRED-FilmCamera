@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.Log
 import android.util.LruCache
+import app.spektracam.model.EngineType
 import app.spektracam.model.FilmRecipe
 import app.spektracam.model.FilmStock
 import kotlinx.coroutines.Dispatchers
@@ -46,6 +47,12 @@ class LutBaker(
     val identityLut: ByteArray by lazy { buildIdentityLutBytes() }
 
     suspend fun getOrBakeLut(recipe: FilmRecipe, stock: FilmStock): ByteArray = withContext(Dispatchers.Default) {
+        if (OpenDrtCameraEngine.isOriginalDirect(stock)) {
+            return@withContext identityLut
+        }
+        if (stock.engine == EngineType.CUSTOM_LUT) {
+            return@withContext CustomLutEngine.buildPreviewLut17(context, recipe, stock)
+        }
         val key = cacheKey(recipe, stock)
         memoryCache.get(key)?.let { return@withContext it }
 
@@ -116,6 +123,8 @@ class LutBaker(
         val scaleX = w.toFloat() / CHART_DIM.toFloat()
         val scaleY = h.toFloat() / CHART_DIM.toFloat()
         val offset = (CHART_DIM - GRID * PATCH) / 2f
+        val allPx = IntArray(w * h)
+        rendered.getPixels(allPx, 0, w, 0, 0, w, h)
 
         var outPos = 0
         var idx = 0
@@ -125,10 +134,29 @@ class LutBaker(
             val gy = idx / GRID
             val cx = ((offset + gx * PATCH + PATCH * 0.5f) * scaleX).roundToInt().coerceIn(0, w - 1)
             val cy = ((offset + gy * PATCH + PATCH * 0.5f) * scaleY).roundToInt().coerceIn(0, h - 1)
-            val p = rendered.getPixel(cx, cy)
-            out[outPos++] = ((p shr 16) and 0xFF).toByte()
-            out[outPos++] = ((p shr 8) and 0xFF).toByte()
-            out[outPos++] = (p and 0xFF).toByte()
+            // Average clean 5x5 interior core of each 11x11 patch to eliminate any sub-pixel dither/noise
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            var cnt = 0
+            val y0 = (cy - 2).coerceAtLeast(0)
+            val y1 = (cy + 2).coerceAtMost(h - 1)
+            val x0 = (cx - 2).coerceAtLeast(0)
+            val x1 = (cx + 2).coerceAtMost(w - 1)
+            for (py in y0..y1) {
+                val rowOff = py * w
+                for (px in x0..x1) {
+                    val p = allPx[rowOff + px]
+                    sumR += (p shr 16) and 0xFF
+                    sumG += (p shr 8) and 0xFF
+                    sumB += p and 0xFF
+                    cnt++
+                }
+            }
+            val half = cnt / 2
+            out[outPos++] = ((sumR + half) / cnt).coerceIn(0, 255).toByte()
+            out[outPos++] = ((sumG + half) / cnt).coerceIn(0, 255).toByte()
+            out[outPos++] = ((sumB + half) / cnt).coerceIn(0, 255).toByte()
             idx++
         }
         return out
@@ -155,8 +183,10 @@ class LutBaker(
 
     private fun cacheKey(recipe: FilmRecipe, stock: FilmStock): String {
         // Kelvin warmth & tint run live at 0ms in GLSL shader, so LUT cache stays warm & instant!
+        // v8_true_spectral: reflects true andreavolpato/spektrafilm hue_correction=0.0 + clean Fotufilm grain:0 + authentic paper mapping!
+        val ver = "v8_true_spectral"
         val evStep = (recipe.exposureEv * 10f).roundToInt()
-        val raw = "v5|${stock.uid}|${recipe.paperId}|ev$evStep"
+        val raw = "$ver|${stock.uid}|${recipe.paperId}|ev$evStep"
         val md = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray())
         return md.take(12).joinToString("") { "%02x".format(it) }
     }

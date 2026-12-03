@@ -183,6 +183,7 @@ fun DoubleExposureStudioSheet(
         sheetState = sheetState,
         containerColor = Color(0xFF111115)
     ) {
+        app.spektracam.ui.util.UnlockHighRefreshRateForCurrentWindow()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

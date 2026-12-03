@@ -24,11 +24,14 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -42,6 +45,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.spektracam.model.CustomPreset
 import app.spektracam.model.EngineType
+import app.spektracam.model.FilmCatalogMemory
 import app.spektracam.model.FilmCategory
 import app.spektracam.model.FilmStock
 import app.spektracam.model.RecommendedLookCatalog
@@ -79,27 +84,99 @@ fun FilmCatalogSheet(
     selectedUid: String,
     customPresets: List<CustomPreset> = emptyList(),
     favoriteStockUids: Set<String> = emptySet(),
+    recentStockUids: List<String> = emptyList(),
+    catalogMemory: FilmCatalogMemory? = null,
+    onCatalogMemoryChanged: ((FilmCatalogMemory) -> Unit)? = null,
     onToggleFavorite: ((String) -> Unit)? = null,
     onApplyPreset: ((CustomPreset) -> Unit)? = null,
     onSelect: (FilmStock) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val gridState = rememberLazyGridState()
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val haptic = LocalHapticFeedback.current
     var query by remember { mutableStateOf("") }
-    var engineFilter by remember { mutableStateOf<EngineType?>(null) }
-    var categoryFilter by remember { mutableStateOf(FilmCategory.RECOMMENDED) }
-    var favoritesOnly by remember { mutableStateOf(false) }
 
     val recommendedRank = remember {
         RecommendedLookCatalog.ORDERED_UIDS.withIndex().associate { it.value to it.index }
     }
 
-    val filtered = remember(stocks, query, engineFilter, categoryFilter, favoritesOnly, favoriteStockUids, recommendedRank) {
+    // Smart Initial Tab Memory:
+    // 1) Restores user's last remembered catalog tab across restarts (never forced back to 精选推荐!).
+    // 2) If the currently active stock isn't visible inside the restored filter (e.g. switched via Retro strip
+    //    or picked a Custom LUT / Fotufilm roll), automatically locates that stock's engine tab so it is
+    //    immediately visible and scrolled right into view!
+    val initialMem = remember(selectedUid) {
+        val mem = catalogMemory ?: FilmCatalogMemory()
+        val active = stocks.firstOrNull { it.uid == selectedUid }
+        if (active == null) {
+            mem
+        } else {
+            val activeVisibleInMem = when {
+                mem.favoritesOnly -> active.uid in favoriteStockUids
+                mem.recentsOnly -> active.uid in recentStockUids
+                mem.categoryFilter == FilmCategory.RECOMMENDED && mem.engineFilter == null -> active.uid in recommendedRank
+                else -> {
+                    val engOk = mem.engineFilter == null || active.engine == mem.engineFilter
+                    val catOk = when (mem.categoryFilter) {
+                        FilmCategory.ALL -> true
+                        FilmCategory.RECOMMENDED -> active.uid in recommendedRank
+                        else -> active.category == mem.categoryFilter
+                    }
+                    engOk && catOk
+                }
+            }
+            if (mem.hasUserVisited && activeVisibleInMem) {
+                mem
+            } else if (!mem.hasUserVisited && active.uid in recommendedRank) {
+                mem
+            } else {
+                FilmCatalogMemory(
+                    engineFilter = active.engine,
+                    categoryFilter = FilmCategory.ALL,
+                    favoritesOnly = false,
+                    recentsOnly = false,
+                    hasUserVisited = true
+                )
+            }
+        }
+    }
+
+    var engineFilter by remember { mutableStateOf(initialMem.engineFilter) }
+    var categoryFilter by remember { mutableStateOf(initialMem.categoryFilter) }
+    var favoritesOnly by remember { mutableStateOf(initialMem.favoritesOnly) }
+    var recentsOnly by remember { mutableStateOf(initialMem.recentsOnly) }
+
+    fun saveMemory(
+        eng: EngineType? = engineFilter,
+        cat: FilmCategory = categoryFilter,
+        fav: Boolean = favoritesOnly,
+        rec: Boolean = recentsOnly
+    ) {
+        onCatalogMemoryChanged?.invoke(
+            FilmCatalogMemory(
+                engineFilter = eng,
+                categoryFilter = cat,
+                favoritesOnly = fav,
+                recentsOnly = rec,
+                hasUserVisited = true
+            )
+        )
+    }
+
+    val recentStocks = remember(stocks, recentStockUids) {
+        if (recentStockUids.isEmpty()) emptyList()
+        else {
+            val byUid = stocks.associateBy { it.uid }
+            recentStockUids.mapNotNull { byUid[it] }
+        }
+    }
+
+    val filtered = remember(stocks, query, engineFilter, categoryFilter, favoritesOnly, recentsOnly, favoriteStockUids, recentStockUids, recommendedRank) {
         val trimmed = query.trim()
         val base = if (trimmed.isNotBlank()) {
-            // Search always searches across ALL 104 looks regardless of active tab
+            // Search always searches across ALL looks regardless of active tab
             stocks.filter { st ->
                 (engineFilter == null || st.engine == engineFilter) &&
                     (st.name.contains(trimmed, true) ||
@@ -108,6 +185,10 @@ fun FilmCatalogSheet(
                         st.category.label.contains(trimmed, true) ||
                         st.engine.displayName.contains(trimmed, true))
             }
+        } else if (recentsOnly) {
+            val rankMap = recentStockUids.withIndex().associate { it.value to it.index }
+            stocks.filter { it.uid in rankMap }
+                .sortedBy { rankMap[it.uid] ?: 9999 }
         } else if (favoritesOnly) {
             stocks.filter { it.uid in favoriteStockUids }
                 .sortedBy { recommendedRank[it.uid] ?: 9999 }
@@ -126,10 +207,20 @@ fun FilmCatalogSheet(
                 engineOk && catOk
             }.sortedWith(
                 compareBy<FilmStock> { if (it.uid in favoriteStockUids) 0 else 1 }
+                    .thenBy { if (it.engine == EngineType.CUSTOM_LUT) 0 else 1 }
                     .thenBy { recommendedRank[it.uid] ?: 9999 }
             )
         }
         base
+    }
+
+    // Automatically scroll straight to the currently loaded film roll on open!
+    LaunchedEffect(Unit) {
+        val targetIdx = filtered.indexOfFirst { it.uid == selectedUid }
+        if (targetIdx >= 2) {
+            // +1 skips the full-span catalog_header item at index 0
+            gridState.scrollToItem(index = targetIdx + 1, scrollOffset = -100)
+        }
     }
 
     ModalBottomSheet(
@@ -137,7 +228,9 @@ fun FilmCatalogSheet(
         sheetState = sheetState,
         containerColor = Color(0xFF101115)
     ) {
+        app.spektracam.ui.util.UnlockHighRefreshRateForCurrentWindow()
         LazyVerticalGrid(
+            state = gridState,
             columns = GridCells.Fixed(if (isLandscape) 4 else 2),
             modifier = Modifier
                 .fillMaxWidth()
@@ -161,8 +254,13 @@ fun FilmCatalogSheet(
                                 fontSize = if (isLandscape) 16.sp else 19.sp,
                                 fontWeight = FontWeight.Bold
                             )
+                            val customLutTotal = stocks.count { it.engine == EngineType.CUSTOM_LUT }
                             Text(
-                                text = "共 ${stocks.size} 款 · 数码直出 / 暗房胶片 / 银盐胶卷",
+                                text = if (customLutTotal > 0) {
+                                    "共 ${stocks.size} 款 · 特调 LUT / 暗房胶片 / 银盐胶卷 / 数码直出"
+                                } else {
+                                    "共 ${stocks.size} 款 · 暗房胶片 / 银盐胶卷 / 数码直出"
+                                },
                                 color = CamColors.SilverMuted,
                                 fontSize = 11.sp
                             )
@@ -180,6 +278,85 @@ fun FilmCatalogSheet(
                                 fontWeight = FontWeight.SemiBold,
                                 fontFamily = FontFamily.Monospace
                             )
+                        }
+                    }
+
+                    // Dedicated 1-Tap Pure Camera Mode ("普通拍摄 · 原图直出 / 无滤镜")
+                    val directStock = remember(stocks) {
+                        stocks.firstOrNull { app.spektracam.engine.OpenDrtCameraEngine.isOriginalDirect(it) }
+                    }
+                    if (directStock != null) {
+                        val isDirectActive = selectedUid == directStock.uid
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isDirectActive) Color(0xFF23262F) else Color(0xFF15161C))
+                                .border(
+                                    width = if (isDirectActive) 1.2.dp else 0.7.dp,
+                                    color = if (isDirectActive) Color(0xFFE5E7EB) else Color(0xFF2A2C36),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSelect(directStock)
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isDirectActive) Color(0xFFE5E7EB) else Color(0xFF23252E)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "原",
+                                        color = if (isDirectActive) Color.Black else Color.White,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = "普通拍摄 · 原图直出（无滤镜）",
+                                        color = Color.White,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "零胶片调色、零颗粒、零柔光，纯净相机原始直出",
+                                        color = CamColors.SilverMuted,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (isDirectActive) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "已启用原图直出",
+                                    tint = Color(0xFFE5E7EB),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "一键开启",
+                                    color = Color(0xFFD5D7DF),
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
                     }
 
@@ -216,6 +393,73 @@ fun FilmCatalogSheet(
                         }
                     }
 
+                    // Quick-pick strip of recently / frequently used rolls
+                    if (recentStocks.isNotEmpty()) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.History,
+                                    contentDescription = null,
+                                    tint = CamColors.SilverMuted,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                                Text(
+                                    text = "常用",
+                                    color = CamColors.SilverMuted,
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            recentStocks.take(8).forEach { recent ->
+                                val isCur = recent.uid == selectedUid
+                                val acc = Color(recent.accentColorHex)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (isCur) acc.copy(alpha = 0.22f) else Color(0xFF181920))
+                                        .border(
+                                            width = if (isCur) 1.dp else 0.6.dp,
+                                            color = if (isCur) acc else Color(0xFF2B2D36),
+                                            shape = RoundedCornerShape(999.dp)
+                                        )
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            saveMemory()
+                                            onSelect(recent)
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(acc)
+                                    )
+                                    Text(
+                                        text = recent.name,
+                                        color = if (isCur) Color.White else Color(0xFFD5D7DF),
+                                        fontSize = 11.sp,
+                                        fontWeight = if (isCur) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     Spacer(Modifier.height(10.dp))
 
                     OutlinedTextField(
@@ -223,7 +467,7 @@ fun FilmCatalogSheet(
                         onValueChange = { query = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        placeholder = { Text("搜索胶卷或风格（如 800T / C200 / 海盐 / NC / CCD）", fontSize = 12.sp) },
+                        placeholder = { Text("搜索胶卷或风格（如 暖阳青松 / GR / 800T / Portra / Natura）", fontSize = 12.sp) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = CamColors.SilverMuted) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = CamColors.KodakAmber,
@@ -238,65 +482,115 @@ fun FilmCatalogSheet(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Engine source filter row (100% clean Chinese labels!)
+                    // Engine source filter row — 特调 LUT placed FIRST at the front!
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        val customLutCount = stocks.count { it.engine == EngineType.CUSTOM_LUT }
+                        if (customLutCount > 0) {
+                            CatalogFilterPill(
+                                label = "特调 LUT ($customLutCount)",
+                                selected = engineFilter == EngineType.CUSTOM_LUT && !recentsOnly && !favoritesOnly,
+                                accent = Color(0xFFE5C185),
+                                onClick = {
+                                    engineFilter = EngineType.CUSTOM_LUT
+                                    favoritesOnly = false
+                                    recentsOnly = false
+                                    if (categoryFilter == FilmCategory.RECOMMENDED) categoryFilter = FilmCategory.ALL
+                                    saveMemory(eng = EngineType.CUSTOM_LUT, cat = categoryFilter, fav = false, rec = false)
+                                }
+                            )
+                        }
                         CatalogFilterPill(
                             label = "全部 (${stocks.size})",
-                            selected = engineFilter == null,
+                            selected = engineFilter == null && !recentsOnly && !favoritesOnly,
                             accent = Color.White,
-                            onClick = { engineFilter = null }
-                        )
-                        CatalogFilterPill(
-                            label = "数码直出 (${stocks.count { it.engine == EngineType.OPEN_CAMERA }})",
-                            selected = engineFilter == EngineType.OPEN_CAMERA,
-                            accent = Color(0xFF56CCF2),
                             onClick = {
-                                engineFilter = EngineType.OPEN_CAMERA
-                                if (categoryFilter == FilmCategory.RECOMMENDED) categoryFilter = FilmCategory.ALL
+                                engineFilter = null
+                                favoritesOnly = false
+                                recentsOnly = false
+                                saveMemory(eng = null, fav = false, rec = false)
                             }
                         )
                         CatalogFilterPill(
                             label = "暗房胶片 (${stocks.count { it.engine == EngineType.SPEKTRALAB }})",
-                            selected = engineFilter == EngineType.SPEKTRALAB,
+                            selected = engineFilter == EngineType.SPEKTRALAB && !recentsOnly && !favoritesOnly,
                             accent = CamColors.KodakAmber,
                             onClick = {
                                 engineFilter = EngineType.SPEKTRALAB
+                                favoritesOnly = false
+                                recentsOnly = false
                                 if (categoryFilter == FilmCategory.RECOMMENDED) categoryFilter = FilmCategory.ALL
+                                saveMemory(eng = EngineType.SPEKTRALAB, cat = categoryFilter, fav = false, rec = false)
                             }
                         )
                         CatalogFilterPill(
                             label = "银盐胶卷 (${stocks.count { it.engine == EngineType.FOTUFILM }})",
-                            selected = engineFilter == EngineType.FOTUFILM,
+                            selected = engineFilter == EngineType.FOTUFILM && !recentsOnly && !favoritesOnly,
                             accent = CamColors.FujiGreen,
                             onClick = {
                                 engineFilter = EngineType.FOTUFILM
+                                favoritesOnly = false
+                                recentsOnly = false
                                 if (categoryFilter == FilmCategory.RECOMMENDED) categoryFilter = FilmCategory.ALL
+                                saveMemory(eng = EngineType.FOTUFILM, cat = categoryFilter, fav = false, rec = false)
+                            }
+                        )
+                        CatalogFilterPill(
+                            label = "数码直出 (${stocks.count { it.engine == EngineType.OPEN_CAMERA }})",
+                            selected = engineFilter == EngineType.OPEN_CAMERA && !recentsOnly && !favoritesOnly,
+                            accent = Color(0xFF56CCF2),
+                            onClick = {
+                                engineFilter = EngineType.OPEN_CAMERA
+                                favoritesOnly = false
+                                recentsOnly = false
+                                if (categoryFilter == FilmCategory.RECOMMENDED) categoryFilter = FilmCategory.ALL
+                                saveMemory(eng = EngineType.OPEN_CAMERA, cat = categoryFilter, fav = false, rec = false)
                             }
                         )
                     }
 
                     Spacer(Modifier.height(7.dp))
 
-                    // Category filter pills (leading with "我的收藏" & "精选推荐"!)
+                    // Category filter pills (leading with "最近常用", "我的收藏" & "精选推荐"!)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        if (recentStocks.isNotEmpty()) {
+                            CatalogFilterPill(
+                                label = "常用 (${recentStocks.size})",
+                                selected = recentsOnly,
+                                accent = Color(0xFFE5C185),
+                                onClick = {
+                                    val next = !recentsOnly
+                                    recentsOnly = next
+                                    if (next) {
+                                        favoritesOnly = false
+                                        engineFilter = null
+                                    }
+                                    saveMemory(eng = engineFilter, fav = favoritesOnly, rec = next)
+                                }
+                            )
+                        }
                         if (onToggleFavorite != null) {
                             CatalogFilterPill(
                                 label = if (favoriteStockUids.isEmpty()) "★ 收藏" else "★ 收藏 (${favoriteStockUids.size})",
                                 selected = favoritesOnly,
                                 accent = CamColors.KodakAmber,
                                 onClick = {
-                                    favoritesOnly = !favoritesOnly
-                                    if (favoritesOnly) engineFilter = null
+                                    val next = !favoritesOnly
+                                    favoritesOnly = next
+                                    if (next) {
+                                        recentsOnly = false
+                                        engineFilter = null
+                                    }
+                                    saveMemory(eng = engineFilter, fav = next, rec = recentsOnly)
                                 }
                             )
                         }
@@ -308,12 +602,14 @@ fun FilmCatalogSheet(
                             }
                             CatalogFilterPill(
                                 label = if (cat == FilmCategory.RECOMMENDED) "★ ${cat.label}" else cat.label,
-                                selected = !favoritesOnly && categoryFilter == cat,
+                                selected = !favoritesOnly && !recentsOnly && categoryFilter == cat,
                                 accent = pillAccent,
                                 onClick = {
                                     favoritesOnly = false
+                                    recentsOnly = false
                                     categoryFilter = cat
                                     if (cat == FilmCategory.RECOMMENDED) engineFilter = null
+                                    saveMemory(eng = engineFilter, cat = cat, fav = false, rec = false)
                                 }
                             )
                         }
@@ -340,6 +636,7 @@ fun FilmCatalogSheet(
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable {
+                            saveMemory()
                             onSelect(stock)
                             onDismiss()
                         }
@@ -448,7 +745,7 @@ fun FilmCatalogSheet(
 
                     // Clean subtitle / category line
                     Text(
-                        text = if (stock.engine == EngineType.OPEN_CAMERA) stock.subtitle else "${stock.category.label} · ${stock.engine.displayName}",
+                        text = if (stock.engine.isDirectDigital) stock.subtitle else "${stock.category.label} · ${stock.engine.displayName}",
                         color = CamColors.SilverMuted,
                         fontSize = 10.sp,
                         lineHeight = 13.5.sp,

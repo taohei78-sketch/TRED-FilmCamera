@@ -105,14 +105,18 @@ class DevelopQueue(
         originalPreviewPath: String? = null,
         motionVideoPath: String? = null,
         motionDurationMs: Long = 0L,
-        awaitingMotionVideo: Boolean = false
+        awaitingMotionVideo: Boolean = false,
+        gpsLatitude: Double? = null,
+        gpsLongitude: Double? = null,
+        gpsAltitude: Double? = null
     ): DevelopJob {
         val frameNum = _frameCounter.value
         _frameCounter.value = if (frameNum >= 36) 1 else frameNum + 1
 
         val exifSummary = buildString {
             if (awaitingMotionVideo || !motionVideoPath.isNullOrBlank()) append("LIVE 实况")
-            exifMap["framelineMm"]?.let { if (isNotEmpty()) append(" · "); append("${it}mm") }
+            val shownMm = exifMap["framelineMm"] ?: exifMap["focal35mm"]
+            shownMm?.let { if (isNotEmpty()) append(" · "); append("${it}mm") }
             exifMap["iso"]?.let { if (isNotEmpty()) append(" · "); append("ISO $it") }
             exifMap["shutter"]?.let { if (isNotEmpty()) append(" · "); append(it) }
             exifMap["aperture"]?.let { if (isNotEmpty()) append(" · "); append(it) }
@@ -143,11 +147,14 @@ class DevelopQueue(
             status = DevelopStatus.QUEUED,
             progressMessage = when {
                 awaitingMotionVideo -> "正在录制实况动态..."
-                stock.engine == EngineType.OPEN_CAMERA -> "正在直出成片..."
+                stock.engine.isDirectDigital -> "正在直出成片..."
                 isRaw -> "正在冲洗底片..."
                 else -> "等待冲洗..."
             },
-            exifSummary = exifSummary
+            exifSummary = exifSummary,
+            gpsLatitude = gpsLatitude,
+            gpsLongitude = gpsLongitude,
+            gpsAltitude = gpsAltitude
         )
         if (awaitingMotionVideo && motionVideoPath.isNullOrBlank()) {
             pendingMotionClips[job.id] = CompletableDeferred()
@@ -268,16 +275,21 @@ class DevelopQueue(
         exifMap: Map<String, String>,
         captureUserEv: Float = 0f,
         captureAutoBiasEv: Float = 0f,
-        wasFlashFired: Boolean = false
+        wasFlashFired: Boolean = false,
+        gpsLatitude: Double? = null,
+        gpsLongitude: Double? = null,
+        gpsAltitude: Double? = null
     ): DevelopJob {
         val frameNum = _frameCounter.value
         _frameCounter.value = if (frameNum >= 36) 1 else frameNum + 1
 
         val exifSummary = buildString {
             append("重曝·${mode.shortLabel}")
-            exifMap["framelineMm"]?.let { append(" · ${it}mm") }
+            val shownMm = exifMap["framelineMm"] ?: exifMap["focal35mm"]
+            shownMm?.let { append(" · ${it}mm") }
             exifMap["iso"]?.let { append(" · ISO $it") }
             exifMap["shutter"]?.let { append(" · $it") }
+            exifMap["aperture"]?.let { append(" · $it") }
             if (wasFlashFired) append(" · 闪光灯")
         }
 
@@ -299,7 +311,10 @@ class DevelopQueue(
             engineType = stock.engine,
             status = DevelopStatus.QUEUED,
             progressMessage = "正在合成双重曝光 (${mode.label})...",
-            exifSummary = exifSummary
+            exifSummary = exifSummary,
+            gpsLatitude = gpsLatitude,
+            gpsLongitude = gpsLongitude,
+            gpsAltitude = gpsAltitude
         )
         _jobs.value = listOf(job) + _jobs.value
         saveIndex()
@@ -328,6 +343,19 @@ class DevelopQueue(
         _jobs.value = listOf(job) + _jobs.value
         saveIndex()
         scope.launch(Dispatchers.IO) {
+            writeCompleteExifToJpeg(
+                outputJpegFile = contactSheetFile,
+                sourceFile = null,
+                exifMap = emptyMap(),
+                stockName = "35mm Contact Sheet",
+                createdAtMs = job.createdAtMs,
+                wasFlashFired = false,
+                captureUserEv = 0f,
+                hasManualWb = false,
+                gpsLat = null,
+                gpsLon = null,
+                gpsAlt = null
+            )
             val uri = saveToMediaStore(contactSheetFile, "ContactSheet", frameNum, isLivePhoto = false)
             if (uri != null) {
                 val latest = _jobs.value.firstOrNull { it.id == job.id } ?: return@launch
@@ -390,6 +418,21 @@ class DevelopQueue(
             )
         )
         scope.launch(Dispatchers.IO) {
+            val prevMetaSource = existing.outputPath?.let { File(it) }?.takeIf { it.isFile && it != editedJpegFile }
+                ?: File(existing.sourcePath).takeIf { it.isFile }
+            writeCompleteExifToJpeg(
+                outputJpegFile = editedJpegFile,
+                sourceFile = prevMetaSource,
+                exifMap = parseExifFallbackFromSummary(existing.exifSummary),
+                stockName = existing.stockName,
+                createdAtMs = existing.createdAtMs,
+                wasFlashFired = existing.wasFlashFired,
+                captureUserEv = existing.captureUserEv,
+                hasManualWb = kotlin.math.abs(existing.recipe.warmth) > 0.02f || kotlin.math.abs(existing.recipe.tint) > 0.02f,
+                gpsLat = existing.gpsLatitude,
+                gpsLon = existing.gpsLongitude,
+                gpsAlt = existing.gpsAltitude
+            )
             val uri = saveToMediaStore(editedJpegFile, existing.stockName, existing.frameNumber, isLivePhoto = false)
             if (uri != null) {
                 val latest = _jobs.value.firstOrNull { it.id == jobId } ?: return@launch
@@ -619,6 +662,25 @@ class DevelopQueue(
                 return
             }
 
+            // Guarantee 100% complete Camera EXIF (Make, Model, FocalLength, 35mm eq, Aperture, Shutter, ISO,
+            // DateTimeOriginal, Flash, WB) + optional GPS coordinates on EVERY single stock & engine!
+            val exifSourceFile = if (job.isDoubleExposure) {
+                File(job.secondSourcePath ?: job.sourcePath).takeIf { it.isFile } ?: sourceFile
+            } else sourceFile
+            writeCompleteExifToJpeg(
+                outputJpegFile = outFile,
+                sourceFile = exifSourceFile,
+                exifMap = resolvedExifMap,
+                stockName = stock.name,
+                createdAtMs = job.createdAtMs,
+                wasFlashFired = job.wasFlashFired,
+                captureUserEv = job.captureUserEv,
+                hasManualWb = kotlin.math.abs(job.recipe.warmth) > 0.02f || kotlin.math.abs(job.recipe.tint) > 0.02f,
+                gpsLat = job.gpsLatitude,
+                gpsLon = job.gpsLongitude,
+                gpsAlt = job.gpsAltitude
+            )
+
             // Await pending 1.8s Live Photo MP4 clip BEFORE MediaStore export so ONLY ONE complete
             // Motion Photo file (MVIMG_*.jpg) is written to the system gallery!
             val waiter = pendingMotionClips[job.id]
@@ -640,21 +702,31 @@ class DevelopQueue(
                 )
             } else false
 
-            updateProgress(job.id, "保存到系统相册...")
-            val mediaUri = saveToMediaStore(outFile, stock.name, job.frameNumber, isLivePhoto = embeddedLive)
             val elapsed = System.currentTimeMillis() - t0
             latestBeforeSave.outputPath?.let { old -> if (old != outFile.absolutePath) File(old).delete() }
 
+            // Mark DONE immediately once the finished photo file is on disk so the gallery thumbnail pops up
+            // right away and the queue advances without blocking on slow MediaStore/MediaScanner IPC!
             replaceJob(
                 latestBeforeSave.copy(
                     outputPath = outFile.absolutePath,
                     motionVideoPath = resolvedMp4?.absolutePath ?: latestBeforeSave.motionVideoPath,
                     status = DevelopStatus.DONE,
                     progressMessage = if (embeddedLive) "实况已完成" else "已完成 (${"%.1f".format(elapsed / 1000f)}s)",
-                    mediaStoreUri = mediaUri,
                     durationMs = elapsed
                 )
             )
+            // Export asynchronously to system MediaStore / DCIM on IO dispatcher (zero quality/EXIF impact)
+            val savedJobId = latestBeforeSave.id
+            val savedStockName = stock.name
+            val savedFrameNum = job.frameNumber
+            scope.launch(Dispatchers.IO) {
+                val mediaUri = saveToMediaStore(outFile, savedStockName, savedFrameNum, isLivePhoto = embeddedLive)
+                if (mediaUri != null) {
+                    val cur = _jobs.value.firstOrNull { it.id == savedJobId } ?: return@launch
+                    replaceJob(cur.copy(mediaStoreUri = mediaUri))
+                }
+            }
         } catch (t: Throwable) {
             pendingMotionClips.remove(job.id)?.complete(null)
             AppLogger.e(TAG, "Develop job failed: ${job.id} stock=${job.stockName} isRaw=${job.isRaw}", t)
@@ -727,21 +799,19 @@ class DevelopQueue(
                 resolver.update(uri, done, null, null)
             }
             runCatching { resolver.notifyChange(uri, null) }
-            // Trigger OEM native gallery deep-scanner (ColorOS OplusMediaScanner / HyperOS MiuiGalleryScanner /
-            // OriginOS / OneUI) immediately so EXIF UserComment, APP2 MPF & XMP MotionPhoto tags are indexed!
-            if (isLivePhoto) {
-                runCatching {
-                    val realPath = resolver.query(uri, arrayOf(MediaStore.Images.Media.DATA), null, null, null)?.use { c ->
-                        if (c.moveToFirst()) c.getString(0) else null
-                    }
-                    if (!realPath.isNullOrBlank()) {
-                        android.media.MediaScannerConnection.scanFile(
-                            context,
-                            arrayOf(realPath),
-                            arrayOf("image/jpeg"),
-                            null
-                        )
-                    }
+            // Trigger OEM native gallery scanner so EXIF camera metadata, GPS location, and Live Photo XMP
+            // are indexed immediately across ColorOS / HyperOS / OriginOS / OneUI / MagicOS!
+            runCatching {
+                val realPath = resolver.query(uri, arrayOf(MediaStore.Images.Media.DATA), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) c.getString(0) else null
+                }
+                if (!realPath.isNullOrBlank()) {
+                    android.media.MediaScannerConnection.scanFile(
+                        context,
+                        arrayOf(realPath),
+                        arrayOf("image/jpeg"),
+                        null
+                    )
                 }
             }
             AppLogger.i(TAG, "Saved to MediaStore: $targetRelPath/$fileName live=$isLivePhoto size=${jpegFile.length() / 1024}KB uri=$uri")
@@ -838,6 +908,11 @@ class DevelopQueue(
                     put("exifSummary", j.exifSummary)
                     put("mediaStoreUri", j.mediaStoreUri ?: "")
                     put("durationMs", j.durationMs)
+                    if (j.gpsLatitude != null && j.gpsLongitude != null) {
+                        put("gpsLatitude", j.gpsLatitude)
+                        put("gpsLongitude", j.gpsLongitude)
+                        j.gpsAltitude?.let { put("gpsAltitude", it) }
+                    }
                     put("recipe", JSONObject().apply {
                         put("stockUid", j.recipe.stockUid)
                         put("paperId", j.recipe.paperId)
@@ -858,6 +933,14 @@ class DevelopQueue(
                         put("captureMode", j.recipe.captureMode.name)
                         put("smartExposureEnabled", j.recipe.smartExposureEnabled)
                         put("dynamicRangeLevel", j.recipe.dynamicRangeLevel.name)
+                        put("tiltShiftMode", j.recipe.tiltShiftMode.name)
+                        put("tiltShiftCenter", j.recipe.tiltShiftCenter.toDouble())
+                        put("tiltShiftBandWidth", j.recipe.tiltShiftBandWidth.toDouble())
+                        put("tiltShiftBlur", j.recipe.tiltShiftBlur.toDouble())
+                        put("appleStylePreset", j.recipe.appleStylePreset.name)
+                        put("appleTone", j.recipe.appleTone.toDouble())
+                        put("appleColor", j.recipe.appleColor.toDouble())
+                        put("applePalette", j.recipe.applePalette.toDouble())
                     })
                 }
                 arr.put(o)
@@ -906,10 +989,19 @@ class DevelopQueue(
                     dateStampStyle = runCatching { DateStampStyle.valueOf(r.optString("dateStampStyle")) }.getOrDefault(DateStampStyle.OFF),
                     captureMode = runCatching { CapturePipelineMode.valueOf(r.optString("captureMode")) }.getOrDefault(CapturePipelineMode.SPECTRAL_RAW),
                     smartExposureEnabled = r.optBoolean("smartExposureEnabled", false),
-                    dynamicRangeLevel = runCatching { app.spektracam.model.DynamicRangeLevel.valueOf(r.optString("dynamicRangeLevel")) }.getOrDefault(app.spektracam.model.DynamicRangeLevel.STANDARD)
+                    dynamicRangeLevel = runCatching { app.spektracam.model.DynamicRangeLevel.valueOf(r.optString("dynamicRangeLevel")) }.getOrDefault(app.spektracam.model.DynamicRangeLevel.STANDARD),
+                    tiltShiftMode = runCatching { app.spektracam.model.TiltShiftMode.valueOf(r.optString("tiltShiftMode")) }.getOrDefault(app.spektracam.model.TiltShiftMode.OFF),
+                    tiltShiftCenter = r.optDouble("tiltShiftCenter", 0.50).toFloat().coerceIn(0.15f, 0.85f),
+                    tiltShiftBandWidth = r.optDouble("tiltShiftBandWidth", 0.22).toFloat().coerceIn(0.08f, 0.42f),
+                    tiltShiftBlur = r.optDouble("tiltShiftBlur", 0.72).toFloat().coerceIn(0.25f, 1.0f),
+                    appleStylePreset = runCatching { app.spektracam.model.AppleStylePreset.valueOf(r.optString("appleStylePreset")) }.getOrDefault(app.spektracam.model.AppleStylePreset.STANDARD),
+                    appleTone = r.optDouble("appleTone", 0.0).toFloat().coerceIn(-1f, 1f),
+                    appleColor = r.optDouble("appleColor", 0.0).toFloat().coerceIn(-1f, 1f),
+                    applePalette = r.optDouble("applePalette", 0.0).toFloat().coerceIn(0f, 1f)
                 )
                 val st = runCatching { DevelopStatus.valueOf(o.optString("status")) }.getOrDefault(DevelopStatus.DONE)
                 val outPath = o.optString("outputPath").ifEmpty { null }
+                val hasGps = o.has("gpsLatitude") && o.has("gpsLongitude")
                 list.add(
                     DevelopJob(
                         id = o.getString("id"),
@@ -941,13 +1033,198 @@ class DevelopQueue(
                         errorMessage = o.optString("errorMessage").ifEmpty { null },
                         exifSummary = o.optString("exifSummary", ""),
                         mediaStoreUri = o.optString("mediaStoreUri").ifEmpty { null },
-                        durationMs = o.optLong("durationMs", 0L)
+                        durationMs = o.optLong("durationMs", 0L),
+                        gpsLatitude = if (hasGps) o.optDouble("gpsLatitude") else null,
+                        gpsLongitude = if (hasGps) o.optDouble("gpsLongitude") else null,
+                        gpsAltitude = if (hasGps && o.has("gpsAltitude")) o.optDouble("gpsAltitude") else null
                     )
                 )
             }
             _jobs.value = list
         } catch (t: Throwable) {
             Log.w(TAG, "loadIndex failed: ${t.message}")
+        }
+    }
+
+    /**
+     * Writes complete standard Camera EXIF 2.32 metadata (Make, Model, FocalLength, 35mm eq, Aperture,
+     * Shutter, ISO, DateTimeOriginal, TimeZone offset, Dimensions, Flash, WB, Software/Stock) AND
+     * optional GPS coordinates (Latitude, Longitude, Altitude, UTC Date/Time) into ANY output JPEG
+     * across ALL 4 engines (OpenDRT, CustomLUT, SpektraLab, Fotufilm), Double Exposures, Redevelops,
+     * and Edited Photos so system galleries ALWAYS display accurate camera info & location!
+     */
+    private fun writeCompleteExifToJpeg(
+        outputJpegFile: File,
+        sourceFile: File?,
+        exifMap: Map<String, String>,
+        stockName: String,
+        createdAtMs: Long,
+        wasFlashFired: Boolean,
+        captureUserEv: Float,
+        hasManualWb: Boolean,
+        gpsLat: Double?,
+        gpsLon: Double?,
+        gpsAlt: Double?
+    ) {
+        if (!outputJpegFile.isFile) return
+        runCatching {
+            val outExif = ExifInterface(outputJpegFile.absolutePath)
+            val srcExif = sourceFile?.takeIf { it.isFile && it.absolutePath != outputJpegFile.absolutePath }?.let { f ->
+                runCatching { ExifInterface(f.absolutePath) }.getOrNull()
+            }
+
+            // Copy authentic camera hardware & shooting tags from source DNG/JPEG first (if present)
+            if (srcExif != null) {
+                val carryTags = arrayOf(
+                    ExifInterface.TAG_MAKE,
+                    ExifInterface.TAG_MODEL,
+                    ExifInterface.TAG_LENS_MAKE,
+                    ExifInterface.TAG_LENS_MODEL,
+                    ExifInterface.TAG_LENS_SPECIFICATION,
+                    ExifInterface.TAG_DATETIME_ORIGINAL,
+                    ExifInterface.TAG_DATETIME_DIGITIZED,
+                    ExifInterface.TAG_SUBSEC_TIME_ORIGINAL,
+                    ExifInterface.TAG_SUBSEC_TIME_DIGITIZED,
+                    ExifInterface.TAG_EXPOSURE_TIME,
+                    ExifInterface.TAG_F_NUMBER,
+                    ExifInterface.TAG_APERTURE_VALUE,
+                    ExifInterface.TAG_SHUTTER_SPEED_VALUE,
+                    ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY,
+                    ExifInterface.TAG_FOCAL_LENGTH,
+                    ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM,
+                    ExifInterface.TAG_EXPOSURE_PROGRAM,
+                    ExifInterface.TAG_METERING_MODE,
+                    ExifInterface.TAG_COLOR_SPACE
+                )
+                for (tag in carryTags) {
+                    val v = srcExif.getAttribute(tag)
+                    if (!v.isNullOrBlank() && outExif.getAttribute(tag).isNullOrBlank()) {
+                        outExif.setAttribute(tag, v)
+                    }
+                }
+            }
+
+            // Guarantee Make / Model / Software / Description / Orientation are NEVER missing
+            val make = outExif.getAttribute(ExifInterface.TAG_MAKE)?.takeIf { it.isNotBlank() }
+                ?: Build.MANUFACTURER.orEmpty().ifBlank { "Android" }
+            val model = outExif.getAttribute(ExifInterface.TAG_MODEL)?.takeIf { it.isNotBlank() }
+                ?: Build.MODEL.orEmpty().ifBlank { "Camera" }
+            outExif.setAttribute(ExifInterface.TAG_MAKE, make)
+            outExif.setAttribute(ExifInterface.TAG_MODEL, model)
+            outExif.setAttribute(ExifInterface.TAG_SOFTWARE, "TRED ${app.spektracam.BuildConfig.VERSION_NAME}")
+            val asciiStock = stockName.filter { it.code in 32..126 }.trim().ifBlank { "Film" }
+            outExif.setAttribute(ExifInterface.TAG_IMAGE_DESCRIPTION, "TRED Camera - $asciiStock")
+            // Preserve existing EXIF rotation on direct-copied Camera2 HAL JPEGs (original_direct FULL gate);
+            // set ORIENTATION_NORMAL for all already-upright Bitmap.compress() outputs!
+            val existingOri = outExif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_UNDEFINED
+            )
+            if (existingOri == ExifInterface.ORIENTATION_UNDEFINED) {
+                outExif.setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL.toString())
+            }
+
+            // Exact upright dimensions of the saved JPEG
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(outputJpegFile.absolutePath, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                outExif.setAttribute(ExifInterface.TAG_PIXEL_X_DIMENSION, bounds.outWidth.toString())
+                outExif.setAttribute(ExifInterface.TAG_PIXEL_Y_DIMENSION, bounds.outHeight.toString())
+                outExif.setAttribute(ExifInterface.TAG_IMAGE_WIDTH, bounds.outWidth.toString())
+                outExif.setAttribute(ExifInterface.TAG_IMAGE_LENGTH, bounds.outHeight.toString())
+            }
+
+            // Shooting timestamp + local timezone offset
+            val stampDate = Date(if (createdAtMs > 0L) createdAtMs else System.currentTimeMillis())
+            val exifDateStr = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(stampDate)
+            val tzOffset = SimpleDateFormat("XXX", Locale.US).format(stampDate)
+            if (outExif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL).isNullOrBlank()) {
+                outExif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, exifDateStr)
+            }
+            if (outExif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED).isNullOrBlank()) {
+                outExif.setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, exifDateStr)
+            }
+            outExif.setAttribute(ExifInterface.TAG_DATETIME, exifDateStr)
+            if (tzOffset.matches(Regex("^[+-]\\d{2}:\\d{2}$"))) {
+                outExif.setAttribute(ExifInterface.TAG_OFFSET_TIME, tzOffset)
+                outExif.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, tzOffset)
+                outExif.setAttribute(ExifInterface.TAG_OFFSET_TIME_DIGITIZED, tzOffset)
+            }
+
+            // Fill / override camera exposure parameters from live Camera2 CaptureResult exifMap
+            exifMap["iso"]?.trim()?.toIntOrNull()?.takeIf { it > 0 }?.let { iso ->
+                if (outExif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY).isNullOrBlank()) {
+                    outExif.setAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY, iso.toString())
+                }
+            }
+            val parsedShutterSec = exifMap["shutterSec"]?.toDoubleOrNull()?.takeIf { it > 0.0 }
+                ?: parseShutterSeconds(exifMap["shutter"])
+            if (parsedShutterSec != null && parsedShutterSec > 0.0 &&
+                outExif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME).isNullOrBlank()
+            ) {
+                outExif.setAttribute(ExifInterface.TAG_EXPOSURE_TIME, String.format(Locale.US, "%.6f", parsedShutterSec))
+            }
+            val parsedFNum = exifMap["fNumber"]?.toDoubleOrNull()?.takeIf { it > 0.5 }
+                ?: exifMap["aperture"]?.removePrefix("f/")?.removePrefix("F/")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.5 }
+            if (parsedFNum != null && outExif.getAttribute(ExifInterface.TAG_F_NUMBER).isNullOrBlank()) {
+                outExif.setAttribute(ExifInterface.TAG_F_NUMBER, String.format(Locale.US, "%.2f", parsedFNum))
+            }
+            val parsedFocalMm = exifMap["focalMm"]?.toDoubleOrNull()?.takeIf { it > 0.5 }
+                ?: exifMap["focal"]?.removeSuffix("mm")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.5 }
+            if (parsedFocalMm != null && outExif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH).isNullOrBlank()) {
+                val num = kotlin.math.round(parsedFocalMm * 100.0).toInt().coerceAtLeast(1)
+                outExif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH, "$num/100")
+            }
+            val parsedEq35 = exifMap["framelineMm"]?.trim()?.toIntOrNull()?.takeIf { it in 10..600 }
+                ?: exifMap["focal35mm"]?.trim()?.toIntOrNull()?.takeIf { it in 10..600 }
+            if (parsedEq35 != null) {
+                outExif.setAttribute(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, parsedEq35.toString())
+            }
+            outExif.setAttribute(ExifInterface.TAG_FLASH, if (wasFlashFired) "1" else "16")
+            outExif.setAttribute(ExifInterface.TAG_WHITE_BALANCE, if (hasManualWb) "1" else "0")
+            if (kotlin.math.abs(captureUserEv) > 0.04f) {
+                val evNum = kotlin.math.round(captureUserEv * 10f).toInt()
+                outExif.setAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, "$evNum/10")
+            }
+
+            // Optional GPS Geolocation (ONLY written when user enabled location tagging OR preserved from source)
+            val srcLatLon = srcExif?.latLong
+            val finalLat = gpsLat ?: srcLatLon?.getOrNull(0)
+            val finalLon = gpsLon ?: srcLatLon?.getOrNull(1)
+            val finalAlt = gpsAlt ?: srcExif?.getAltitude(Double.NaN)?.takeIf { it.isFinite() }
+            if (finalLat != null && finalLon != null &&
+                finalLat.isFinite() && finalLon.isFinite() &&
+                !(finalLat == 0.0 && finalLon == 0.0) &&
+                finalLat in -90.0..90.0 && finalLon in -180.0..180.0
+            ) {
+                outExif.setLatLong(finalLat, finalLon)
+                if (finalAlt != null && finalAlt.isFinite()) {
+                    outExif.setAltitude(finalAlt)
+                }
+                val utcTz = java.util.TimeZone.getTimeZone("UTC")
+                val gpsDateFmt = SimpleDateFormat("yyyy:MM:dd", Locale.US).apply { timeZone = utcTz }
+                val gpsTimeFmt = SimpleDateFormat("HH:mm:ss", Locale.US).apply { timeZone = utcTz }
+                outExif.setAttribute(ExifInterface.TAG_GPS_DATESTAMP, gpsDateFmt.format(stampDate))
+                outExif.setAttribute(ExifInterface.TAG_GPS_TIMESTAMP, gpsTimeFmt.format(stampDate))
+                outExif.setAttribute(ExifInterface.TAG_GPS_PROCESSING_METHOD, "FUSED")
+            }
+
+            outExif.saveAttributes()
+        }.onFailure { t ->
+            AppLogger.w(TAG, "writeCompleteExifToJpeg failed: ${t.message}")
+        }
+    }
+
+    private fun parseShutterSeconds(raw: String?): Double? {
+        if (raw.isNullOrBlank()) return null
+        val clean = raw.trim().removeSuffix("s").removeSuffix("S")
+        return if ('/' in clean) {
+            val parts = clean.split('/')
+            val n = parts.getOrNull(0)?.toDoubleOrNull() ?: return null
+            val d = parts.getOrNull(1)?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: return null
+            n / d
+        } else {
+            clean.toDoubleOrNull()?.takeIf { it > 0.0 }
         }
     }
 }

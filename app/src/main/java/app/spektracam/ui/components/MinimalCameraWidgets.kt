@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -40,14 +41,19 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -137,6 +143,9 @@ import app.spektracam.model.FilmStock
 import app.spektracam.model.ShootingMode
 import app.spektracam.model.ShutterSoundProfile
 import app.spektracam.model.ShutterTimerOption
+import app.spektracam.model.TiltShiftMode
+import app.spektracam.model.VideoBitratePreset
+import app.spektracam.model.VideoCodecFormat
 import app.spektracam.model.VideoFrameRate
 import app.spektracam.model.VideoResolution
 import app.spektracam.ui.theme.CamColors
@@ -1757,9 +1766,22 @@ fun BottomRightCameraFilmButton(
 ) {
     val accent = activeStock?.let { Color(it.accentColorHex) } ?: CamColors.KodakAmber
     val livery = activeStock?.let { FilmLiveryRegistry.liveryFor(it) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 700f),
+        label = "filmBtnScale"
+    )
 
     Column(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = onClick
+            ),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
@@ -1851,13 +1873,24 @@ fun UiStyleSwitchPill(
 ) {
     val haptic = LocalHapticFeedback.current
     val nextLabel = if (currentStyle == CameraUiStyle.RANGEFINDER) "复古" else "极简"
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 700f),
+        label = "uiStylePillScale"
+    )
     Row(
         modifier = modifier
             .height(32.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(999.dp))
             .background(Color(0xFF161618))
             .border(0.6.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(999.dp))
-            .clickable {
+            .clickable(
+                interactionSource = interaction,
+                indication = null
+            ) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onToggle()
             }
@@ -1970,6 +2003,19 @@ private val TRED_QQ_GROUPS = listOf(
  * Zero neon/AI visual noise, razor-thin 0.5dp hairlines, smooth collapsible pickers,
  * Live Histogram toggle, 3 QQ Community Groups, and real-time Check for Updates.
  */
+/**
+ * Grouped video bitrate settings holder to keep QuickSettingsSheet DEX register count low.
+ */
+data class VideoBitrateSettings(
+    val codecFormat: VideoCodecFormat = VideoCodecFormat.HEVC,
+    val preset: VideoBitratePreset = VideoBitratePreset.MAX,
+    val customMbps: Int = 60,
+    val maxHardwareMbps: Int = 120,
+    val onSelectCodec: (VideoCodecFormat) -> Unit = {},
+    val onSelectPreset: (VideoBitratePreset) -> Unit = {},
+    val onSetCustomMbps: (Int) -> Unit = {}
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QuickSettingsSheet(
@@ -1979,11 +2025,13 @@ fun QuickSettingsSheet(
     doubleExposureEnabled: Boolean,
     histogramEnabled: Boolean,
     horizonLevelEnabled: Boolean = false,
+    locationTagEnabled: Boolean = false,
     splitCompareEnabled: Boolean = false,
     shutterTimer: ShutterTimerOption = ShutterTimerOption.OFF,
     shutterSoundProfile: ShutterSoundProfile,
     videoResolution: VideoResolution,
     videoFrameRate: VideoFrameRate,
+    videoBitrateSettings: VideoBitrateSettings = VideoBitrateSettings(),
     landscapeEnabled: Boolean,
     showGrid: Boolean,
     updateCheckState: UpdateCheckState,
@@ -1999,6 +2047,7 @@ fun QuickSettingsSheet(
     onToggleDoubleExposure: () -> Unit,
     onToggleHistogram: () -> Unit,
     onToggleHorizonLevel: () -> Unit = {},
+    onToggleLocationTag: () -> Unit = {},
     onToggleSplitCompare: () -> Unit = {},
     onSelectShutterTimer: (ShutterTimerOption) -> Unit = {},
     onReplayOnboarding: () -> Unit = {},
@@ -2018,7 +2067,6 @@ fun QuickSettingsSheet(
     onOpenLicenses: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
 
@@ -2038,46 +2086,93 @@ fun QuickSettingsSheet(
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = Color(0xFF0C0C0E),
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(top = 10.dp, bottom = 6.dp)
-                    .width(36.dp)
-                    .height(3.5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFF333338))
+    // Native 120Hz/144Hz In-Activity Full-Height Sheet (ZERO Dialog Window 60Hz downgrade + LazyColumn!)
+    BackHandler(onBack = onDismiss)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.58f))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
             )
-        }
     ) {
         Column(
             modifier = Modifier
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 36.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+                .fillMaxHeight(0.92f)
+                .statusBarsPadding()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .background(Color(0xFF0C0C0E))
+                .border(0.6.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
         ) {
-            // Clean editorial header
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom
+            // Drag handle + Sticky Editorial Header (also dismisses via top close button)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp, bottom = 4.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Text("设置", color = Color(0xFFF5F5F7), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-                Text(
-                    text = "TRED ${BuildConfig.VERSION_NAME}",
-                    color = Color(0xFF707076),
-                    fontSize = 11.5.sp,
-                    fontFamily = FontFamily.Monospace
+                Box(
+                    modifier = Modifier
+                        .width(36.dp)
+                        .height(3.5.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF333338))
                 )
             }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("设置", color = Color(0xFFF5F5F7), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "TRED ${BuildConfig.VERSION_NAME}",
+                        color = Color(0xFF707076),
+                        fontSize = 11.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1A1A1F))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "关闭设置", tint = Color(0xFFD0D0D8), modifier = Modifier.size(16.dp))
+                }
+            }
 
-            // 1. 拍摄与构图
-            SettingsSection(title = "拍摄与构图") {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 36.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                // 1. 拍摄与构图
+                item(key = "sec_shoot") {
+                    SettingsSection(title = "拍摄与构图") {
                 SettingsSwitchRow(
                     title = "RAW 无损底片",
                     subtitle = if (recipe.captureMode == CapturePipelineMode.SPECTRAL_RAW) "胶片优先保留 RAW 底片" else "使用 JPEG 轻量出片",
@@ -2090,6 +2185,13 @@ fun QuickSettingsSheet(
                     subtitle = "大光比下自动兼顾亮部与暗部",
                     checked = recipe.smartExposureEnabled,
                     onCheckedChange = { onToggleSmartExposure() }
+                )
+                SettingsHairline()
+                SettingsSwitchRow(
+                    title = "照片位置信息",
+                    subtitle = if (locationTagEnabled) "已开启 · 拍摄的照片与视频写入地点，相册可显示城市位置" else "默认关闭 · 开启后为拍摄的照片与视频写入地理位置",
+                    checked = locationTagEnabled,
+                    onCheckedChange = { onToggleLocationTag() }
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
@@ -2174,10 +2276,12 @@ fun QuickSettingsSheet(
                         onOpenDoubleExposureStudio()
                     }
                 )
-            }
+                    }
+                }
 
-            // 2. 边框、水印与辅助
-            SettingsSection(title = "边框与辅助") {
+                // 2. 边框、水印与辅助
+                item(key = "sec_border") {
+                    SettingsSection(title = "边框与辅助") {
                 SettingsSwitchRow(
                     title = "自动画廊白框",
                     subtitle = "按当前画幅比例自动留白",
@@ -2300,10 +2404,12 @@ fun QuickSettingsSheet(
                         onOpenRecipe()
                     }
                 )
-            }
+                    }
+                }
 
-            // 3. 声音、视频与界面（平滑折叠展开）
-            SettingsSection(title = "相机偏好") {
+                // 3. 声音、视频与界面（平滑折叠展开）
+                item(key = "sec_pref") {
+                    SettingsSection(title = "相机偏好") {
                 // Collapsible Shutter Sound Selector
                 SettingsExpandableRow(
                     title = "快门声音",
@@ -2372,10 +2478,15 @@ fun QuickSettingsSheet(
 
                 SettingsHairline()
 
-                // Collapsible Video Spec Selector
+                // Collapsible Video Spec & Bitrate Selector
+                val effBitrateMbps = (videoResolution.bitrateFor(
+                    fps = videoFrameRate,
+                    preset = videoBitrateSettings.preset,
+                    customMbps = videoBitrateSettings.customMbps
+                ) / 1_000_000).coerceAtMost(videoBitrateSettings.maxHardwareMbps)
                 SettingsExpandableRow(
-                    title = "视频规格",
-                    trailingValue = "${videoResolution.label} · ${videoFrameRate.shortLabel}帧",
+                    title = "视频规格与码率",
+                    trailingValue = "${videoBitrateSettings.codecFormat.shortLabel} · ${videoResolution.label} · ${videoFrameRate.shortLabel}帧 · ${effBitrateMbps}M",
                     expanded = expandVideo,
                     onClick = { expandVideo = !expandVideo }
                 )
@@ -2384,74 +2495,14 @@ fun QuickSettingsSheet(
                     enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) + fadeIn(),
                     exit = shrinkVertically(tween(180)) + fadeOut()
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF101012))
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("分辨率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                VideoResolution.entries.forEach { res ->
-                                    val sel = videoResolution == res
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSelectVideoResolution(res)
-                                            }
-                                            .padding(horizontal = 11.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = res.label,
-                                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
-                                            fontSize = 11.sp,
-                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                            fontFamily = FontFamily.Monospace
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("帧率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                VideoFrameRate.entries.forEach { fps ->
-                                    val sel = videoFrameRate == fps
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSelectVideoFrameRate(fps)
-                                            }
-                                            .padding(horizontal = 11.dp, vertical = 5.dp)
-                                    ) {
-                                        Text(
-                                            text = "${fps.shortLabel}帧",
-                                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
-                                            fontSize = 11.sp,
-                                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                                            fontFamily = FontFamily.Monospace
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    VideoSpecSettingsSection(
+                        videoResolution = videoResolution,
+                        videoFrameRate = videoFrameRate,
+                        bitrateSettings = videoBitrateSettings,
+                        effectiveMbps = effBitrateMbps,
+                        onSelectVideoResolution = onSelectVideoResolution,
+                        onSelectVideoFrameRate = onSelectVideoFrameRate
+                    )
                 }
 
                 SettingsHairline()
@@ -2471,10 +2522,12 @@ fun QuickSettingsSheet(
                     checked = landscapeEnabled,
                     onCheckedChange = { onToggleLandscape() }
                 )
-            }
+                    }
+                }
 
-            // 4. 社区与更新（QQ 交流群 + 实时检测更新）
-            SettingsSection(title = "交流与更新") {
+                // 4. 社区与更新（QQ 交流群 + 实时检测更新）
+                item(key = "sec_comm") {
+                    SettingsSection(title = "交流与更新") {
                 SettingsExpandableRow(
                     title = "QQ 交流群",
                     trailingValue = "3 个官方群",
@@ -2647,10 +2700,12 @@ fun QuickSettingsSheet(
                         }
                     }
                 }
-            }
+                    }
+                }
 
-            // 5. 帮助与关于
-            SettingsSection(title = "帮助与关于") {
+                // 5. 帮助与关于
+                item(key = "sec_help") {
+                    SettingsSection(title = "帮助与关于") {
                 SettingsNavRow(
                     title = "重新播放新手引导动画",
                     trailingValue = "6 步演示",
@@ -2681,11 +2736,16 @@ fun QuickSettingsSheet(
                 SettingsNavRow(
                     title = "开源许可与引擎信息",
                     trailingValue = "",
-                    onClick = {
-                        onDismiss()
-                        onOpenLicenses()
-                    }
-                )
+                        onClick = {
+                            onDismiss()
+                            onOpenLicenses()
+                        }
+                    )
+                }
+                }
+                item(key = "nav_pad") {
+                    Spacer(Modifier.navigationBarsPadding().height(8.dp))
+                }
             }
         }
     }
@@ -2729,6 +2789,7 @@ private fun UpdateDownloadDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        app.spektracam.ui.util.UnlockHighRefreshRateForCurrentWindow()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3373,6 +3434,335 @@ private fun RebateMiniThumbnail(
             }
             else -> {
                 drawRect(innerPhoto, Offset(w * 0.12f, h * 0.16f), Size(w * 0.76f, h * 0.68f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoSpecSettingsSection(
+    videoResolution: VideoResolution,
+    videoFrameRate: VideoFrameRate,
+    bitrateSettings: VideoBitrateSettings,
+    effectiveMbps: Int,
+    onSelectVideoResolution: (VideoResolution) -> Unit,
+    onSelectVideoFrameRate: (VideoFrameRate) -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF101012))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("分辨率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VideoResolution.entries.forEach { res ->
+                    val sel = videoResolution == res
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectVideoResolution(res)
+                            }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = res.label,
+                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
+                            fontSize = 11.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("帧率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VideoFrameRate.entries.forEach { fps ->
+                    val sel = videoFrameRate == fps
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectVideoFrameRate(fps)
+                            }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = "${fps.shortLabel}帧",
+                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
+                            fontSize = 11.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("编码格式", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                VideoCodecFormat.entries.forEach { codec ->
+                    val sel = bitrateSettings.codecFormat == codec
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                bitrateSettings.onSelectCodec(codec)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = if (codec == VideoCodecFormat.HEVC) "HEVC (H.265)" else "AVC (H.264)",
+                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
+                            fontSize = 11.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("码率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                VideoBitratePreset.entries.forEach { preset ->
+                    val sel = bitrateSettings.preset == preset
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(if (sel) Color(0xFFF2F2F4) else Color(0xFF1C1C20))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                bitrateSettings.onSelectPreset(preset)
+                            }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = preset.shortLabel,
+                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
+                            fontSize = 11.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    }
+                }
+            }
+        }
+        if (bitrateSettings.preset == VideoBitratePreset.CUSTOM) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("自定义目标码率", color = Color(0xFF9C9CA6), fontSize = 11.sp)
+                    Text(
+                        text = "${bitrateSettings.customMbps} Mbps",
+                        color = Color(0xFFE8B84B),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+                Slider(
+                    value = bitrateSettings.customMbps.toFloat(),
+                    onValueChange = { v ->
+                        val stepped = ((v / 5f).roundToInt() * 5).coerceIn(10, 150)
+                        if (stepped != bitrateSettings.customMbps) {
+                            bitrateSettings.onSetCustomMbps(stepped)
+                        }
+                    },
+                    valueRange = 10f..150f,
+                    steps = 27,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFFE8B84B),
+                        activeTrackColor = Color(0xFFE8B84B),
+                        inactiveTrackColor = Color(0xFF282830)
+                    ),
+                    modifier = Modifier.height(28.dp)
+                )
+            }
+        }
+        val codecDesc = if (bitrateSettings.codecFormat == VideoCodecFormat.HEVC) {
+            "硬件 HEVC (H.265 Main · 与原相机同规格)"
+        } else {
+            "硬件 AVC (H.264 High · 高兼容)"
+        }
+        val rcMode = if (effectiveMbps >= 24) "CBR 真高码率" else "VBR"
+        Text(
+            text = "$codecDesc · $rcMode + 192kbps 音频 · 当前目标 ${effectiveMbps} Mbps（本机硬件上限 ${bitrateSettings.maxHardwareMbps} Mbps）",
+            color = Color(0xFF7A7A82),
+            fontSize = 10.sp
+        )
+    }
+}
+
+/**
+ * Compact 60dp Optical Tilt-Shift Miniature ("移轴 · 小人国") Control Strip.
+ */
+@Composable
+fun TiltShiftControlBar(
+    mode: TiltShiftMode,
+    center: Float,
+    bandWidth: Float,
+    blur: Float,
+    onSelectMode: (TiltShiftMode) -> Unit,
+    onSetCenter: (Float) -> Unit,
+    onSetBandWidth: (Float) -> Unit,
+    onSetBlur: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    var activeParam by remember { mutableIntStateOf(0) } // 0=位置, 1=范围, 2=虚化
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                TiltShiftMode.entries.forEach { m ->
+                    val sel = mode == m
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                when {
+                                    sel && m != TiltShiftMode.OFF -> Color(0xFFE8B84B)
+                                    sel -> Color(0xFFF2F2F4)
+                                    else -> Color(0xFF18181C)
+                                }
+                            )
+                            .border(
+                                0.6.dp,
+                                if (sel) Color.Transparent else Color.White.copy(alpha = 0.14f),
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectMode(m)
+                            }
+                            .padding(horizontal = 9.dp, vertical = 3.5.dp)
+                    ) {
+                        Text(
+                            text = if (m == TiltShiftMode.OFF) "关" else m.label.removeSuffix("移轴").removeSuffix("聚焦"),
+                            color = if (sel) Color.Black else Color(0xFFD0D0D6),
+                            fontSize = 10.5.sp,
+                            fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            if (mode != TiltShiftMode.OFF) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    val labels = listOf("位置", "范围", "虚化")
+                    labels.forEachIndexed { idx, lbl ->
+                        val sel = activeParam == idx
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (sel) Color(0xFF28241A) else Color(0xFF161619))
+                                .border(
+                                    0.6.dp,
+                                    if (sel) Color(0xFFE8B84B).copy(alpha = 0.7f) else Color.White.copy(alpha = 0.10f),
+                                    RoundedCornerShape(6.dp)
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    activeParam = idx
+                                }
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = lbl,
+                                color = if (sel) Color(0xFFE8B84B) else Color(0xFF9C9CA6),
+                                fontSize = 10.sp,
+                                fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    text = "小人国微缩移轴 · 实时景深",
+                    color = Color(0xFF7A7A82),
+                    fontSize = 10.5.sp
+                )
+            }
+        }
+
+        if (mode != TiltShiftMode.OFF) {
+            val (curVal, valRange, valText) = when (activeParam) {
+                0 -> Triple(center, 0.15f..0.85f, "${(center * 100f).roundToInt()}%")
+                1 -> Triple(bandWidth, 0.08f..0.42f, "${(bandWidth * 100f).roundToInt()}%")
+                else -> Triple(blur, 0.25f..1.0f, "${(blur * 100f).roundToInt()}%")
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Slider(
+                    value = curVal,
+                    onValueChange = { v ->
+                        when (activeParam) {
+                            0 -> onSetCenter(v)
+                            1 -> onSetBandWidth(v)
+                            else -> onSetBlur(v)
+                        }
+                    },
+                    valueRange = valRange,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color(0xFFE8B84B),
+                        activeTrackColor = Color(0xFFE8B84B),
+                        inactiveTrackColor = Color(0xFF282830)
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(24.dp)
+                )
+                Text(
+                    text = valText,
+                    color = Color(0xFFE8B84B),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace
+                )
             }
         }
     }

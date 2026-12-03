@@ -362,6 +362,23 @@ fun PhotoEditorScreen(
                         GLSurfaceView(ctx).apply {
                             setEGLContextClientVersion(3)
                             setZOrderMediaOverlay(true)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                                holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                                    private fun clearVote(s: android.view.Surface?) {
+                                        if (s == null || !s.isValid) return
+                                        runCatching {
+                                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                                                s.setFrameRate(0f, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, android.view.Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS)
+                                            } else {
+                                                s.setFrameRate(0f, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+                                            }
+                                        }
+                                    }
+                                    override fun surfaceCreated(h: android.view.SurfaceHolder) = clearVote(h.surface)
+                                    override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, ht: Int) = clearVote(h.surface)
+                                    override fun surfaceDestroyed(h: android.view.SurfaceHolder) = Unit
+                                })
+                            }
                             setRenderer(glRenderer)
                             renderMode = GLSurfaceView.RENDERMODE_WHEN_DIRTY
                             glViewRef = this

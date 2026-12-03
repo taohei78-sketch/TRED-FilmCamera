@@ -109,6 +109,7 @@ fun RecipeSheet(
         sheetState = sheetState,
         containerColor = CamColors.ChassisDark
     ) {
+        app.spektracam.ui.util.UnlockHighRefreshRateForCurrentWindow()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -380,14 +381,14 @@ fun RecipeSheet(
 
             // Output Paper / Optical Finish with plain-Chinese explanation
             SectionTitle(
-                if (stock?.engine == EngineType.OPEN_CAMERA) {
+                if (stock?.engine?.isDirectDigital == true) {
                     "成片质感 / 镜片风格 (${papers.size})"
                 } else {
                     "成片相纸 (${papers.size})"
                 }
             )
             Text(
-                text = if (stock?.engine == EngineType.OPEN_CAMERA) {
+                text = if (stock?.engine?.isDirectDigital == true) {
                     "控制照片的表面光感，如自然通透、黑柔光晕、微反差或柔暖纸感。"
                 } else {
                     "相当于传统暗房扩印所用的相纸，不同相纸会改变成片的反差、暗部色偏与纸基冷暖。"
@@ -547,6 +548,9 @@ fun RecipeSheet(
                     }
                 }
             }
+
+            Spacer(Modifier.height(10.dp))
+            RecipeApplePaletteSection(recipe = recipe, onUpdateRecipe = onUpdateRecipe)
 
             Spacer(Modifier.height(12.dp))
 
@@ -717,5 +721,101 @@ private fun RecipeSlider(
                 inactiveTrackColor = CamColors.ChassisBorder
             )
         )
+    }
+}
+
+@Composable
+private fun RecipeApplePaletteSection(
+    recipe: FilmRecipe,
+    onUpdateRecipe: ((FilmRecipe) -> FilmRecipe, Boolean) -> Unit
+) {
+    var expanded by remember { mutableStateOf(recipe.isApplePaletteActive) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(CamColors.ChassisMetal)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                app.spektracam.ui.components.ApplePaletteGlyphIcon(
+                    tint = if (recipe.isApplePaletteActive) Color(0xFFFFD60A) else CamColors.SilverMuted,
+                    size = 15.dp
+                )
+                Column {
+                    Text(
+                        text = "苹果摄影风格调色盘",
+                        color = CamColors.PaperIvory,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                    val summary = if (recipe.isApplePaletteActive) {
+                        "${recipe.appleStylePreset.label} · 色调 ${(recipe.appleTone * 100).roundToInt()} · 颜色 ${(recipe.appleColor * 100).roundToInt()} · 调色板 ${(recipe.applePalette * 100).roundToInt()}"
+                    } else {
+                        "未启用 · 点此展开 2D 调色盘无损微调"
+                    }
+                    Text(text = summary, color = CamColors.SilverMuted, fontSize = 10.5.sp)
+                }
+            }
+            Text(
+                text = if (expanded) "收起" else "展开",
+                color = if (recipe.isApplePaletteActive) Color(0xFFFFD60A) else CamColors.SilverMuted,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+        if (expanded) {
+            app.spektracam.ui.components.ApplePaletteControlPad(
+                preset = recipe.appleStylePreset,
+                tone = recipe.appleTone,
+                color = recipe.appleColor,
+                palette = recipe.applePalette,
+                onSelectPreset = { p ->
+                    onUpdateRecipe(
+                        {
+                            it.copy(
+                                appleStylePreset = p,
+                                appleTone = p.defaultTone,
+                                appleColor = p.defaultColor,
+                                applePalette = p.defaultPalette
+                            )
+                        },
+                        false
+                    )
+                },
+                onUpdateToneColor = { t, c ->
+                    onUpdateRecipe({ it.copy(appleTone = t, appleColor = c) }, false)
+                },
+                onUpdatePalette = { pal ->
+                    onUpdateRecipe({ it.copy(applePalette = pal) }, false)
+                },
+                onReset = {
+                    onUpdateRecipe(
+                        {
+                            it.copy(
+                                appleStylePreset = app.spektracam.model.AppleStylePreset.STANDARD,
+                                appleTone = 0f,
+                                appleColor = 0f,
+                                applePalette = 0f
+                            )
+                        },
+                        false
+                    )
+                },
+                onClose = { expanded = false },
+                compact = true
+            )
+        }
     }
 }

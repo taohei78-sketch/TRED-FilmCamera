@@ -104,6 +104,12 @@ fun LicensesScreen(
             )
 
             LicenseCard(
+                title = "物理光谱胶片查表 — spectral_film_lut (Jan Lohse)",
+                license = "MIT License (Copyright (c) 2026 Jan Lohse)",
+                body = "基于原厂胶片技术手册（380–780nm 光谱灵敏度、D-logH 特性曲线与染料吸收光谱）物理模拟生成高精度 33³ 16-bit 3D LUT，为 TRED 提供富士 Natura 1600、FP-100C 撕拉片、Eterna 鲜艳×3523XD、柯达 5247 II、EXR 5248/5293、伊士曼 5250、Vision 320T/5206/5213/5219、E100D 反转相纸、Portra 800 瓷面相纸、Vericolor III、爱克发 Vista 100 及富士 Pro 160S/160C 等 17 款光谱实测胶片档案。上游仓库：https://github.com/JanLohse/spectral_film_lut。"
+            )
+
+            LicenseCard(
                 title = "数码直出色彩科学参考 — OpenDRT / darktable / Filmulator / RawTherapee & ART",
                 license = "MIT / GPL-3.0（算法思路参考，Kotlin / GLSL 独立重写）",
                 body = "TRED 的「数码直出」色彩管线参考了以下著名开源摄影项目的色彩科学原理并独立以 Kotlin 与 OpenGL ES 3.0 着色器重写实现：\n" +
