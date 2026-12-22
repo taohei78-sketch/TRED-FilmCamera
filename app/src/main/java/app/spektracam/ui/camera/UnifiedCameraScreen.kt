@@ -306,7 +306,7 @@ class UnifiedCameraCallbacks(
 /**
  * Unified Zero-Stutter Camera Screen:
  * Keeps ONE SINGLE persistent GLSurfaceView & Camera2 pipeline alive when morphing seamlessly
- * between Minimalist (极简) and Classic Retro (复古) modes!
+ * between Minimalist and Classic Retro modes!
  */
 @Composable
 fun UnifiedCameraScreen(
@@ -801,7 +801,7 @@ private fun LandscapeLeftIconRail(
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        UnifiedIconBtn(Icons.Default.MoreHoriz, "设置", size = 32.dp, iconSize = 18.dp, onClick = onOpenMoreSheet)
+        UnifiedIconBtn(Icons.Default.MoreHoriz, "Settings", size = 32.dp, iconSize = 18.dp, onClick = onOpenMoreSheet)
         Box(
             modifier = Modifier
                 .size(28.dp)
@@ -818,7 +818,7 @@ private fun LandscapeLeftIconRail(
         }
         UnifiedIconBtn(
             icon = Icons.Default.Thermostat,
-            desc = "色温",
+            desc = "White Balance",
             tint = if (activeBar == UnifiedControlBar.WARMTH || abs(ui.recipe.warmth) > 0.04f) Color(0xFF8CC8FF) else Color.White.copy(alpha = 0.86f),
             size = 32.dp,
             iconSize = 18.dp,
@@ -828,7 +828,7 @@ private fun LandscapeLeftIconRail(
         )
         UnifiedIconBtn(
             icon = Icons.Default.BlurOn,
-            desc = "移轴微缩",
+            desc = "Tilt-Shift Miniature",
             tint = if (activeBar == UnifiedControlBar.TILT_SHIFT || ui.recipe.tiltShiftMode != TiltShiftMode.OFF) Color(0xFFE8B84B) else Color.White.copy(alpha = 0.86f),
             size = 32.dp,
             iconSize = 18.dp,
@@ -860,8 +860,8 @@ private fun LandscapeLeftIconRail(
                 size = 17.dp
             )
         }
-        UnifiedIconBtn(flashIcon, "闪光灯", tint = flashTint, size = 32.dp, iconSize = 18.dp, onClick = actions.onCycleFlash)
-        UnifiedIconBtn(Icons.Default.Cameraswitch, "翻转", size = 32.dp, iconSize = 18.dp, onClick = actions.onSwitchCamera)
+        UnifiedIconBtn(flashIcon, "Flash", tint = flashTint, size = 32.dp, iconSize = 18.dp, onClick = actions.onCycleFlash)
+        UnifiedIconBtn(Icons.Default.Cameraswitch, "Flip", size = 32.dp, iconSize = 18.dp, onClick = actions.onSwitchCamera)
     }
 }
 
@@ -943,7 +943,7 @@ private fun LandscapeTopHudRow(
             }
             UnifiedIconBtn(
                 icon = Icons.Default.Compare,
-                desc = "分屏对比",
+                desc = "Split Compare",
                 tint = if (ui.splitCompareEnabled) Color(0xFFE8B84B) else Color.White.copy(alpha = 0.82f),
                 size = 28.dp,
                 iconSize = 16.dp,
@@ -954,7 +954,7 @@ private fun LandscapeTopHudRow(
             )
             UnifiedIconBtn(
                 icon = Icons.Default.Tune,
-                desc = "配方",
+                desc = "Recipe",
                 size = 28.dp,
                 iconSize = 16.dp,
                 onClick = actions.onOpenRecipe
@@ -1157,7 +1157,7 @@ private fun UnifiedPortraitCameraLayout(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Icon(Icons.Default.Timer, contentDescription = "定时自拍", tint = Color(0xFFE8B84B), modifier = Modifier.size(12.dp))
+                                Icon(Icons.Default.Timer, contentDescription = "Self-Timer", tint = Color(0xFFE8B84B), modifier = Modifier.size(12.dp))
                                 Text(ui.shutterTimer.label, color = Color(0xFFE8B84B), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
                             }
                         }
@@ -1175,11 +1175,11 @@ private fun UnifiedPortraitCameraLayout(
                                     .padding(horizontal = 9.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text("白框", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("White Border", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 
-                        // Optical Tilt-Shift Miniature ("移轴 / 小人国") Top-Bar Icon Button
+                        // Optical Tilt-Shift Miniature ("Tilt / Miniature") Top-Bar Icon Button
                         if (!ui.doubleExposure.enabled) {
                             val tiltOpen = activeBar == UnifiedControlBar.TILT_SHIFT
                             val tiltActive = ui.recipe.tiltShiftMode != TiltShiftMode.OFF
@@ -1211,7 +1211,7 @@ private fun UnifiedPortraitCameraLayout(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.BlurOn,
-                                    contentDescription = "移轴微缩",
+                                    contentDescription = "Tilt-Shift Miniature",
                                     tint = when {
                                         tiltOpen -> Color.Black
                                         tiltActive -> Color(0xFFE8B84B)
@@ -1241,7 +1241,7 @@ private fun UnifiedPortraitCameraLayout(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Compare,
-                                    contentDescription = "分屏对比",
+                                    contentDescription = "Split Compare",
                                     tint = if (ui.splitCompareEnabled) Color.Black else Color.White.copy(alpha = 0.88f),
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -1266,7 +1266,7 @@ private fun UnifiedPortraitCameraLayout(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.MoreHoriz,
-                                contentDescription = "相机设置",
+                                contentDescription = "Camera Settings",
                                 tint = Color.White.copy(alpha = 0.90f),
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1455,7 +1455,7 @@ private fun UnifiedPortraitCameraLayout(
                     Spacer(Modifier.height(10.dp))
                 }
 
-                // 3a) Dedicated Quick-Adjust Capsule Bar (色温 / 焦段 / 曝光 A / 调色盘)
+                // 3a) Dedicated Quick-Adjust Capsule Bar (white balance / focal / exposure A / palette)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1486,12 +1486,12 @@ private fun UnifiedPortraitCameraLayout(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Thermostat,
-                                contentDescription = "色温",
+                                contentDescription = "White Balance",
                                 tint = if (warmthActive) Color.Black else Color.White.copy(alpha = 0.88f),
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = if (abs(ui.recipe.warmth) > 0.04f) "${ui.recipe.approxKelvin()}K" else "色温",
+                                text = if (abs(ui.recipe.warmth) > 0.04f) "${ui.recipe.approxKelvin()}K" else "White Balance",
                                 color = if (warmthActive) Color.Black else Color.White.copy(alpha = 0.88f),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium,
@@ -1520,7 +1520,7 @@ private fun UnifiedPortraitCameraLayout(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (ui.hw.isFrontCamera) "前置" else if (showFramelineInViewfinder) "${currentMm}mm框" else "${currentMm}mm",
+                                text = if (ui.hw.isFrontCamera) "Front" else if (showFramelineInViewfinder) "${currentMm}mm frame" else "${currentMm}mm",
                                 color = if (focalOpen) Color.Black else Color.White,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -1549,7 +1549,7 @@ private fun UnifiedPortraitCameraLayout(
                         ) {
                             Icon(
                                 imageVector = Icons.Default.WbSunny,
-                                contentDescription = "曝光",
+                                contentDescription = "Exposure",
                                 tint = if (evOpen) Color.Black else Color.White.copy(alpha = 0.88f),
                                 modifier = Modifier.size(14.dp)
                             )
@@ -1570,7 +1570,7 @@ private fun UnifiedPortraitCameraLayout(
                             )
                         }
 
-                        // 1:1 Apple Liquid Glass Photographic Styles ("调色盘") Quick Capsule
+                        // 1:1 Apple Liquid Glass Photographic Styles ("Palette") Quick Capsule
                         val appleActive = ui.recipe.isApplePaletteActive
                         val appleYellow = Color(0xFFFFD60A)
                         Row(
@@ -1599,9 +1599,9 @@ private fun UnifiedPortraitCameraLayout(
                                 text = if (appleActive && ui.recipe.appleStylePreset != AppleStylePreset.STANDARD) {
                                     ui.recipe.appleStylePreset.label
                                 } else if (appleActive) {
-                                    "调色盘·开"
+                                    "Palette On"
                                 } else {
-                                    "调色盘"
+                                    "Palette"
                                 },
                                 color = if (appleActive) appleYellow else Color.White.copy(alpha = 0.88f),
                                 fontSize = 11.5.sp,
@@ -1702,9 +1702,9 @@ private fun UnifiedPortraitCameraLayout(
                             )
                             2 -> MinimalSingleSliderBar(
                                 valueLabel = if (ui.recipe.smartExposureEnabled) {
-                                    "高光保护 开 · EV %+.1f".format(ui.hw.evCompensationStops)
+                                    "Highlight Protect On · EV %+.1f".format(ui.hw.evCompensationStops)
                                 } else {
-                                    "高光保护 关 · EV %+.1f".format(ui.hw.evCompensationStops)
+                                    "Highlight Protect Off · EV %+.1f".format(ui.hw.evCompensationStops)
                                 },
                                 value = ui.hw.evCompensationStops,
                                 range = -2.0f..2.0f,
@@ -1756,7 +1756,7 @@ private fun UnifiedPortraitCameraLayout(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                UnifiedIconBtn(Icons.Default.Tune, "配方", onClick = actions.onOpenRecipe)
+                                UnifiedIconBtn(Icons.Default.Tune, "Recipe", onClick = actions.onOpenRecipe)
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(7.dp))
@@ -1801,8 +1801,8 @@ private fun UnifiedPortraitCameraLayout(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
-                                UnifiedIconBtn(flashIcon, "闪光灯", tint = flashTint, onClick = actions.onCycleFlash)
-                                UnifiedIconBtn(Icons.Default.Cameraswitch, "翻转镜头", onClick = actions.onSwitchCamera)
+                                UnifiedIconBtn(flashIcon, "Flash", tint = flashTint, onClick = actions.onCycleFlash)
+                                UnifiedIconBtn(Icons.Default.Cameraswitch, "Flip Camera", onClick = actions.onSwitchCamera)
                             }
                         }
                     }
@@ -1880,7 +1880,7 @@ private fun UnifiedPortraitCameraLayout(
 
                 Spacer(Modifier.height(8.dp))
 
-                // 6) Centered Fluid Sliding Mode Dial seated cleanly BELOW the shutter (视频 · [照片] · 实况)
+                // 6) Centered Fluid Sliding Mode Dial seated cleanly BELOW the shutter (Video · [Photo] · Live)
                 ShootingModePillBar(
                     currentMode = ui.shootingMode,
                     disabled = ui.isRecordingVideo || ui.isCapturingLivePhoto,

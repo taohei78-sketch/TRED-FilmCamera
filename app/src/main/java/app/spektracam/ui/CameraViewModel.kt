@@ -227,7 +227,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     private val _recentStockUids = MutableStateFlow(loadRecentStockUids())
     val recentStockUids: StateFlow<List<String>> = _recentStockUids.asStateFlow()
 
-    // Persisted Film Catalog tab & filter memory so reopening NEVER resets back to "精选推荐"
+    // Persisted Film Catalog tab & filter memory so reopening NEVER resets back to "Featured"
     private val _catalogMemory = MutableStateFlow(loadCatalogMemory())
     val catalogMemory: StateFlow<FilmCatalogMemory> = _catalogMemory.asStateFlow()
 
@@ -584,7 +584,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         prefs.edit().putBoolean("histogram_enabled", next).apply()
         previewRenderer?.histogramEnabled = next
         if (!next) _histogramData.value = null
-        showToast(if (next) "实时直方图已开启" else "实时直方图已关闭")
+        showToast(if (next) "Live histogram on" else "Live histogram off")
     }
 
     fun checkForUpdates() {
@@ -597,7 +597,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun saveEditedJobPhoto(jobId: String, editedFile: File) {
         app.developQueue.saveEditedPhotoForJob(jobId, editedFile)
-        showToast("已保存编辑成片并同步相册")
+        showToast("Edited photo saved and synced to gallery")
     }
 
     fun updateDisplayRotation(surfaceRotation: Int) {
@@ -629,15 +629,15 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val next = if (stockUid in cur) cur - stockUid else cur + stockUid
         _favoriteStockUids.value = next
         prefs.edit().putStringSet("favorite_stock_uids", next.toSet()).apply()
-        val name = stocks.value.firstOrNull { it.uid == stockUid }?.name ?: "胶卷"
-        showToast(if (stockUid in next) "已收藏「$name」★" else "已取消收藏「$name」")
+        val name = stocks.value.firstOrNull { it.uid == stockUid }?.name ?: "Film"
+        showToast(if (stockUid in next) "Added “$name” to favorites ★" else "Removed “$name” from favorites")
     }
 
     fun setShutterTimer(option: ShutterTimerOption) {
         cancelShutterCountdown()
         _shutterTimer.value = option
         prefs.edit().putString("shutter_timer", option.name).apply()
-        showToast(if (option == ShutterTimerOption.OFF) "定时自拍已关闭" else "定时自拍：${option.seconds} 秒")
+        showToast(if (option == ShutterTimerOption.OFF) "Self-timer off" else "Self-timer: ${option.seconds}s")
     }
 
     fun cycleShutterTimer() {
@@ -659,14 +659,14 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _horizonLevelEnabled.value = next
         prefs.edit().putBoolean("horizon_level_enabled", next).apply()
         if (next) horizonSensor.start() else horizonSensor.stop()
-        showToast(if (next) "电子水平仪已开启" else "电子水平仪已关闭")
+        showToast(if (next) "Electronic level on" else "Electronic level off")
     }
 
     fun toggleGridEnabled() {
         val next = !_gridEnabled.value
         _gridEnabled.value = next
         prefs.edit().putBoolean("grid_enabled", next).apply()
-        showToast(if (next) "构图九宫格已开启" else "构图九宫格已关闭")
+        showToast(if (next) "Composition grid on" else "Composition grid off")
     }
 
     private var lastSplitStageFrac: Float = 0.50f
@@ -681,7 +681,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _splitCompareEnabled.value = next
         prefs.edit().putBoolean("split_compare_enabled", next).apply()
         syncSplitCompareToRenderer()
-        showToast(if (next) "分屏对比已开启（左原图 / 右胶片）" else "分屏对比已关闭")
+        showToast(if (next) "Split compare on (original left / film right)" else "Split compare off")
     }
 
     fun updateSplitComparePosition(gateFrac: Float, stageFrac: Float) {
@@ -703,7 +703,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         )
         _recipe.value = updated
         persistRecipe(updated)
-        showToast(if (next) "白框底部 EXIF 胶片铭牌已开启" else "白框底部铭牌已关闭")
+        showToast(if (next) "White border EXIF film plate on" else "White border plate off")
     }
 
     fun setWhiteBorderSignature(signature: String) {
@@ -738,7 +738,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         refreshRawStreamFlag()
         syncRendererUniforms(finalRecipe, overrideStock = targetStock)
         scheduleLutBake(immediate = true)
-        showToast("已导入配方：${targetStock?.name ?: decoded.label}")
+        showToast("Recipe imported: ${targetStock?.name ?: decoded.label}")
         return true
     }
 
@@ -766,9 +766,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 imported++
             }
             when {
-                imported == 0 -> showToast("读取系统相册照片失败")
-                imported == 1 -> showToast("已导入 1 张照片 · 正在以「${stock.name}」冲洗")
-                else -> showToast("已批量导入 $imported 张照片 · 正在以「${stock.name}」冲洗")
+                imported == 0 -> showToast("Failed to read photos from system gallery")
+                imported == 1 -> showToast("1 photo imported · developing with “${stock.name}”")
+                else -> showToast("$imported photos imported · developing with “${stock.name}”")
             }
         }
     }
@@ -788,19 +788,19 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             exif.getAttribute(androidx.exifinterface.media.ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)
                 ?.toIntOrNull()?.takeIf { it > 0 }?.let { out["iso"] = it.toString() }
         }
-        if (out.isEmpty()) out["focal"] = "相册导入"
+        if (out.isEmpty()) out["focal"] = "Gallery Import"
         return out
     }
 
     fun generateContactSheet(jobIds: List<String>) {
         val selected = developJobs.value.filter { it.id in jobIds && !it.isVideo }
         if (selected.size < 2) {
-            showToast("请至少选择 2 张照片生成暗房印样")
+            showToast("Select at least 2 photos to make a contact sheet")
             return
         }
         val currentRecipe = _recipe.value
         val rollNum = (developJobs.value.size / 36) + 1
-        showToast("正在印制 ${selected.size} 格 35mm 暗房印样...")
+        showToast("Printing ${selected.size}-frame 35mm contact sheet...")
         viewModelScope.launch {
             val outFile = File(app.developQueue.rollsDir, "CONTACT_${System.currentTimeMillis()}.jpg")
             val ok = withContext(Dispatchers.IO) {
@@ -808,9 +808,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (ok) {
                 app.developQueue.enqueueContactSheet(outFile, selected.size, currentRecipe)
-                showToast("35mm 暗房印样已完成并存入系统相册")
+                showToast("35mm contact sheet saved to system gallery")
             } else {
-                showToast("生成印样失败，请确保所选照片已冲洗完成")
+                showToast("Contact sheet failed — make sure the selected photos finished developing")
             }
         }
     }
@@ -843,9 +843,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         showToast(
             when (mode) {
-                ShootingMode.PHOTO -> "照片模式"
-                ShootingMode.LIVE_PHOTO -> "实况模式 · ${_livePhotoDurationSec.value}秒"
-                ShootingMode.VIDEO -> "视频模式 · ${_videoCodecFormat.value.shortLabel} ${_videoResolution.value.label} ${_videoFrameRate.value.shortLabel}帧"
+                ShootingMode.PHOTO -> "Photo mode"
+                ShootingMode.LIVE_PHOTO -> "Live Photo mode · ${_livePhotoDurationSec.value}s"
+                ShootingMode.VIDEO -> "Video mode · ${_videoCodecFormat.value.shortLabel} ${_videoResolution.value.label} ${_videoFrameRate.value.shortLabel}fps"
             }
         )
     }
@@ -881,7 +881,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setVideoResolution(res: VideoResolution) {
         if (_isRecordingVideo.value) {
-            showToast("请先结束当前录像再切换分辨率")
+            showToast("Stop recording before changing resolution")
             return
         }
         _videoResolution.value = res
@@ -890,12 +890,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             syncVideoModeConfigToCamera()
         }
         AppLogger.i(TAG, "Video spec -> ${res.label} ${_videoFrameRate.value.fps}fps")
-        showToast("视频画质：${res.label} · ${_videoFrameRate.value.shortLabel}帧")
+        showToast("Video quality: ${res.label} · ${_videoFrameRate.value.shortLabel}fps")
     }
 
     fun setVideoFrameRate(fps: VideoFrameRate) {
         if (_isRecordingVideo.value) {
-            showToast("请先结束当前录像再切换帧率")
+            showToast("Stop recording before changing frame rate")
             return
         }
         _videoFrameRate.value = fps
@@ -904,19 +904,19 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             syncVideoModeConfigToCamera()
         }
         AppLogger.i(TAG, "Video spec -> ${_videoResolution.value.label} ${fps.fps}fps")
-        showToast("视频画质：${_videoResolution.value.label} · ${fps.shortLabel}帧")
+        showToast("Video quality: ${_videoResolution.value.label} · ${fps.shortLabel}fps")
     }
 
     fun setVideoBitratePreset(preset: VideoBitratePreset) {
         if (_isRecordingVideo.value) {
-            showToast("请先结束当前录像再调整码率")
+            showToast("Stop recording before changing bitrate")
             return
         }
         _videoBitratePreset.value = preset
         prefs.edit().putString("video_bitrate_preset", preset.name).apply()
         val effMbps = effectiveVideoBitrateMbps()
         AppLogger.i(TAG, "Video bitrate preset -> ${preset.label} (eff=${effMbps}Mbps)")
-        showToast("视频码率：${preset.label}（约 ${effMbps} Mbps）")
+        showToast("Video bitrate: ${preset.label} (about ${effMbps} Mbps)")
     }
 
     fun setVideoCustomBitrateMbps(mbps: Int) {
@@ -932,11 +932,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setVideoCodecFormat(codec: VideoCodecFormat) {
         if (_isRecordingVideo.value) {
-            showToast("请先结束当前录像再切换编码格式")
+            showToast("Stop recording before changing codec")
             return
         }
         if (codec == VideoCodecFormat.HEVC && !FilmVideoRecorder.isHardwareHevcSupported()) {
-            showToast("当前机型不支持硬件 HEVC 编码，已保持 H.264")
+            showToast("This device has no hardware HEVC encoder — staying on H.264")
             return
         }
         _videoCodecFormat.value = codec
@@ -944,7 +944,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _maxHardwareVideoBitrateMbps.value = FilmVideoRecorder.queryMaxHardwareBitrateMbps(codec)
         val effMbps = effectiveVideoBitrateMbps()
         AppLogger.i(TAG, "Video codec -> ${codec.label} (hwMax=${_maxHardwareVideoBitrateMbps.value}Mbps, eff=${effMbps}Mbps)")
-        showToast("视频编码：${codec.shortLabel} · 约 ${effMbps} Mbps")
+        showToast("Video codec: ${codec.shortLabel} · about ${effMbps} Mbps")
     }
 
     fun effectiveVideoBitrateMbps(): Int {
@@ -990,7 +990,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val next = !_landscapeEnabled.value
         _landscapeEnabled.value = next
         prefs.edit().putBoolean("landscape_enabled", next).apply()
-        showToast(if (next) "横屏拍摄已开启" else "已锁定竖屏拍摄")
+        showToast(if (next) "Landscape capture on" else "Locked to portrait capture")
     }
 
     fun onSurfaceTextureReady(st: SurfaceTexture) {
@@ -1005,7 +1005,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             prefs.edit().putBoolean("location_tag_enabled", false).apply()
             locationHelper.stop()
             cameraController.currentLocation = null
-            showToast("未授予位置权限，未开启拍摄地点记录")
+            showToast("Location permission not granted — capture location stays off")
             return
         }
         _locationTagEnabled.value = enabled
@@ -1013,11 +1013,11 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         if (enabled) {
             locationHelper.start()
             cameraController.currentLocation = locationHelper.latestLocation()
-            showToast("照片位置信息已开启")
+            showToast("Photo location on")
         } else {
             locationHelper.stop()
             cameraController.currentLocation = null
-            showToast("照片位置信息已关闭")
+            showToast("Photo location off")
         }
     }
 
@@ -1067,7 +1067,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         _uiStyle.value = next
         prefs.edit().putString("ui_style", next.name).apply()
-        showToast("已切换至${next.label}")
+        showToast("Switched to ${next.label}")
     }
 
     fun toggleSmartExposure() {
@@ -1077,7 +1077,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         persistRecipe(updated)
         cameraController.setAutoExposureGuardEnabled(next)
         syncRendererUniforms(updated)
-        showToast(if (next) "高光保护 A 已开启" else "高光保护 A 已关闭")
+        showToast(if (next) "Highlight Protect A on" else "Highlight Protect A off")
     }
 
     fun toggleWhiteBorder() {
@@ -1089,7 +1089,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         )
         _recipe.value = updated
         persistRecipe(updated)
-        showToast(if (next) "自动白框已开启" else "自动白框已关闭")
+        showToast(if (next) "Auto white border on" else "Auto white border off")
     }
 
     fun setRebateStyle(style: FilmRebateStyle) {
@@ -1101,7 +1101,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         )
         _recipe.value = updated
         persistRecipe(updated)
-        showToast(if (enabled) "胶片黑边：${style.label}" else "胶片黑边已关闭")
+        showToast(if (enabled) "Film border: ${style.label}" else "Film border off")
     }
 
     fun setShutterSoundProfile(profile: ShutterSoundProfile) {
@@ -1114,7 +1114,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         if (!profile.isSilent) {
             MechanicalShutterSound.play(profile)
         }
-        showToast("快门声音：${profile.label}")
+        showToast("Shutter sound: ${profile.label}")
     }
 
     // ---- Instant 0ms Live Kelvin White Balance & Tint ----
@@ -1150,7 +1150,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun toggleFramelineMode() {
         val hw = hardwareState.value
         if (hw.isFrontCamera && !_framelineEnabled.value) {
-            showToast("焦段取景框仅支持后置镜头")
+            showToast("Frameline is only available on the rear camera")
             return
         }
         val next = !_framelineEnabled.value
@@ -1167,9 +1167,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 framelineFloatMm = _framelineFocalMm.value.toFloat()
             }
             ensureMainWideBaseForFrameline()
-            showToast("焦段取景框已开启 (${_framelineFocalMm.value}mm)")
+            showToast("Frameline on (${_framelineFocalMm.value}mm)")
         } else {
-            showToast("焦段取景框已关闭")
+            showToast("Frameline off")
         }
     }
 
@@ -1228,7 +1228,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             refreshRawStreamFlag()
             previewRenderer?.setDoubleExposureGhost(null)
             syncSplitCompareToRenderer()
-            showToast("双重曝光已关闭")
+            showToast("Double exposure off")
         } else {
             if (_shootingMode.value != ShootingMode.PHOTO) {
                 _shootingMode.value = ShootingMode.PHOTO
@@ -1244,7 +1244,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             previewRenderer?.setDoubleExposureGhost(null)
             previewRenderer?.updateDoubleExposureParams(cur.mode.shaderIndex, cur.balance, cur.flipFirstHorizontal)
             syncSplitCompareToRenderer()
-            showToast("双重曝光已开启 · 拍第 1 张或从相册选图")
+            showToast("Double exposure on · shoot frame 1 or pick from gallery")
         }
     }
 
@@ -1276,7 +1276,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             firstFrameFromGallery = false
         )
         previewRenderer?.setDoubleExposureGhost(null)
-        showToast("已重置第 1 张，请重新拍摄或选图")
+        showToast("Frame 1 cleared — shoot again or pick a photo")
     }
 
     fun importSystemImageUri(uri: Uri, onImported: (File?) -> Unit) {
@@ -1290,7 +1290,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) { copySystemUriToRolls(uri) }
             if (file == null || !file.isFile) {
-                showToast("读取相册照片失败，请重试")
+                showToast("Failed to read gallery photo, please try again")
                 return@launch
             }
             val cur = _doubleExposure.value
@@ -1311,13 +1311,13 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             syncSplitCompareToRenderer()
             uploadGhostToRenderer(file)
             _screen.value = AppScreen.CAMERA
-            showToast("已载入底片①，对准画面拍第 2 张")
+            showToast("Negative ① loaded — frame your shot and take photo 2")
         }
     }
 
     fun useGalleryJobAsDoubleExposureFirst(job: DevelopJob) {
         if (job.isVideo) {
-            showToast("视频暂不支持双重曝光")
+            showToast("Double exposure is not available in video")
             return
         }
         val pickPath = if (!job.isRaw && File(job.sourcePath).isFile) {
@@ -1327,7 +1327,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         }
         val file = File(pickPath)
         if (!file.isFile) {
-            showToast("未找到底片文件")
+            showToast("Negative file not found")
             return
         }
         val cur = _doubleExposure.value
@@ -1348,7 +1348,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         syncSplitCompareToRenderer()
         uploadGhostToRenderer(file)
         _screen.value = AppScreen.CAMERA
-        showToast("已载入底片①，对准画面拍第 2 张")
+        showToast("Negative ① loaded — frame your shot and take photo 2")
     }
 
     fun composeTwoAlbumPhotos(
@@ -1388,9 +1388,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 flipFirstH = flipFirstH,
                 recipe = customRecipe,
                 stock = stock,
-                exifMap = mapOf("focal" to "双图工坊")
+                exifMap = mapOf("focal" to "Two-Photo Studio")
             )
-            showToast("正在合成双图重曝 (${mode.label})")
+            showToast("Compositing double exposure (${mode.label})")
             _screen.value = AppScreen.GALLERY
         }
     }
@@ -1454,7 +1454,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun selectOriginalDirectStock() {
         val direct = stocks.value.firstOrNull { OpenDrtCameraEngine.isOriginalDirect(it) } ?: return
         selectStock(direct)
-        showToast("已切换：原图直出（无滤镜）")
+        showToast("Switched: unfiltered original (no filter)")
     }
 
     fun selectPaper(paperId: String) {
@@ -1479,7 +1479,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun saveCurrentPreset(name: String) {
         val stockName = activeStock.value?.name ?: "Film"
         val saved = app.presetRepository.savePreset(name, stockName, _recipe.value)
-        showToast("已保存预设「${saved.name}」")
+        showToast("Saved preset “${saved.name}”")
     }
 
     fun applyPreset(preset: CustomPreset) {
@@ -1490,12 +1490,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         refreshRawStreamFlag()
         syncRendererUniforms(preset.recipe)
         scheduleLutBake(immediate = true)
-        showToast("已应用「${preset.name}」")
+        showToast("Applied “${preset.name}”")
     }
 
     fun deletePreset(id: String) {
         app.presetRepository.deletePreset(id)
-        showToast("已删除预设")
+        showToast("Preset deleted")
     }
 
     fun toggleCaptureMode() {
@@ -1509,8 +1509,8 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         persistRecipe(updated)
         refreshRawStreamFlag()
         showToast(
-            if (next == CapturePipelineMode.SPECTRAL_RAW) "已开启 RAW 无损底片"
-            else "已切换为 JPEG 快速直出"
+            if (next == CapturePipelineMode.SPECTRAL_RAW) "RAW lossless negative on"
+            else "Switched to fast JPEG output"
         )
     }
 
@@ -1539,7 +1539,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         if (_framelineEnabled.value && !hw.isFrontCamera) {
             if (lens.focalEqMm in baseMm..85) {
                 setFramelineFocalMm(lens.focalEqMm)
-                showToast("${lens.focalEqMm}mm 取景框")
+                showToast("${lens.focalEqMm}mm frameline")
                 return
             } else {
                 _framelineEnabled.value = false
@@ -1632,7 +1632,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun setZoom(zoom: Float) = cameraController.setZoom(zoom)
     fun cycleFlash() {
         val next = cameraController.cycleFlash()
-        showToast("闪光灯：${next.label}")
+        showToast("Flash: ${next.label}")
     }
     fun switchCamera() {
         if (hardwareState.value.aeAfLocked) {
@@ -1652,7 +1652,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             _focusPoint.value = null
         }
         if (wasLocked) {
-            showToast("AE/AF 已解锁并重新对焦")
+            showToast("AE/AF unlocked and refocused")
         }
     }
 
@@ -1660,22 +1660,22 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         focusClearJob?.cancel()
         _focusPoint.value = pixelOffset
         cameraController.lockAeAf(normX, normY)
-        showToast("AE/AF 已锁定 · 轻点画面或顶部标识解锁")
+        showToast("AE/AF locked · tap the frame or the top badge to unlock")
     }
 
     fun unlockAeAf() {
         cameraController.unlockAeAf()
         focusClearJob?.cancel()
         _focusPoint.value = null
-        showToast("AE/AF 已解锁")
+        showToast("AE/AF unlocked")
     }
 
-    // ---- Master Shutter: Photo / Live Photo (实况) / Film Video (视频) ----
+    // ---- Master Shutter: Photo / Live Photo / Film Video ----
 
     fun captureShutter(hasAudioPermission: Boolean = false) {
         if (_timerCountdownRemaining.value > 0) {
             cancelShutterCountdown()
-            showToast("已取消定时自拍")
+            showToast("Self-timer cancelled")
             return
         }
         val timerSec = _shutterTimer.value.seconds
@@ -1745,7 +1745,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             locationLon = loc?.longitude?.toFloat()
         )
         if (!ok) {
-            showToast("录像启动失败，请尝试切换编码或降低码率")
+            showToast("Recording failed to start — try another codec or a lower bitrate")
             return
         }
         _isRecordingVideo.value = true
@@ -1757,7 +1757,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 delay(100L)
             }
         }
-        showToast("开始录像 · ${codec.shortLabel} ${res.label} ${fps.shortLabel}帧 · ${effMbps}M")
+        showToast("Recording · ${codec.shortLabel} ${res.label} ${fps.shortLabel}fps · ${effMbps}M")
     }
 
     private fun stopVideoRecording() {
@@ -1778,9 +1778,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     val realSpecLabel = "${res.codecLabel}·${resTag}·${"%.1f".format(res.measuredFps)}fps·${"%.1f".format(res.measuredMbps)}M"
                     app.developQueue.enqueueVideoRecording(res.file, res.durationMs, currentRecipe, stock, realSpecLabel)
-                    showToast("视频已保存 · ${res.codecLabel} ${"%.1f".format(res.measuredFps)}fps · ${"%.1f".format(res.measuredMbps)}Mbps")
+                    showToast("Video saved · ${res.codecLabel} ${"%.1f".format(res.measuredFps)}fps · ${"%.1f".format(res.measuredMbps)}Mbps")
                 } else {
-                    showToast("录制时间过短，未保存")
+                    showToast("Recording too short — not saved")
                 }
             }
         }
@@ -1828,7 +1828,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             preferRaw = false
         ) { captured ->
             if (captured == null) {
-                showToast("实况拍摄未完成，请重试")
+                showToast("Live Photo capture incomplete, please retry")
                 return@capturePhoto
             }
             val totalCrop = (captured.digitalZoomCrop * flCrop).coerceIn(1.0f, 3.8f)
@@ -1907,7 +1907,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                             if (jid != null) {
                                 app.developQueue.attachMotionVideoToJob(jid, outMp4, dur)
                             }
-                            showToast("实况拍摄完成，正在写入系统相册")
+                            showToast("Live Photo captured — writing to system gallery")
                         } else {
                             if (jid != null) {
                                 app.developQueue.cancelPendingMotionVideo(jid)
@@ -1963,7 +1963,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             preferRaw = preferRaw
         ) { captured ->
             if (captured == null) {
-                showToast("拍摄未完成，请重试")
+                showToast("Capture incomplete, please retry")
                 return@capturePhoto
             }
 
@@ -1982,7 +1982,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 )
                 previewRenderer?.updateDoubleExposureParams(de.mode.shaderIndex, de.balance, de.flipFirstHorizontal)
                 uploadGhostToRenderer(captured.file)
-                showToast("已拍第 1 张，对准叠影拍第 2 张")
+                showToast("Frame 1 done — align the overlay and shoot frame 2")
                 return@capturePhoto
             }
 
@@ -2012,7 +2012,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                     firstFrameFromGallery = false
                 )
                 previewRenderer?.setDoubleExposureGhost(null)
-                showToast("双重曝光 (${de.mode.label}) 冲洗中")
+                showToast("Developing double exposure (${de.mode.label})")
                 return@capturePhoto
             }
 
@@ -2036,10 +2036,10 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 rawOrigFile?.let { app.developQueue.attachOriginalPreviewToJob(job.id, it) }
             }
             val tag = when {
-                flEnabled && flCrop > 1.02f -> "${flMm}mm 成片冲洗中"
-                stock.engine.isDirectDigital -> "${stock.name} · 保存中"
-                captured.isRaw -> "RAW 底片冲洗中"
-                else -> "成片冲洗中"
+                flEnabled && flCrop > 1.02f -> "Developing ${flMm}mm photo"
+                stock.engine.isDirectDigital -> "${stock.name} · saving"
+                captured.isRaw -> "Developing RAW negative"
+                else -> "Developing photo"
             }
             showToast(tag)
         }
@@ -2070,7 +2070,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun redevelopJob(jobId: String, newRecipe: FilmRecipe) {
         val stock = app.engineManager.getStockByUid(newRecipe.stockUid) ?: activeStock.value ?: return
         app.developQueue.redevelopJob(jobId, newRecipe, stock)
-        showToast("已重新冲洗：${stock.name}")
+        showToast("Re-developed: ${stock.name}")
     }
 
     fun redevelopDoubleExposureJob(
@@ -2082,7 +2082,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     ) {
         val stock = app.engineManager.getStockByUid(newRecipe.stockUid) ?: activeStock.value ?: return
         app.developQueue.redevelopDoubleExposureJob(jobId, newRecipe, stock, mode, balance, flipFirstH)
-        showToast("正在以「${mode.label}」重新合成")
+        showToast("Re-compositing in “${mode.label}”")
     }
 
     fun deleteJob(jobId: String) {
@@ -2092,7 +2092,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
     fun deleteJobs(jobIds: List<String>) {
         val count = app.developQueue.deleteJobs(jobIds)
         if (count > 0) {
-            showToast("已删除 $count 项")
+            showToast("Deleted $count items")
         }
     }
 
@@ -2100,7 +2100,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         val idSet = jobIds.toSet()
         val targets = developJobs.value.filter { it.id in idSet && !it.isVideo }
         if (targets.isEmpty()) {
-            showToast("所选项目中没有可重冲的照片")
+            showToast("None of the selected items can be re-developed")
             return
         }
         val papers = app.engineManager.papersFor(newStock)
@@ -2114,12 +2114,12 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
             )
             app.developQueue.redevelopJob(job.id, updatedRecipe, newStock)
         }
-        showToast("已批量换卷「${newStock.name}」· 正在重冲 ${targets.size} 张")
+        showToast("Switched to “${newStock.name}” · re-developing ${targets.size} photos")
     }
 
     fun batchExportJobs(jobIds: List<String>) {
         if (jobIds.isEmpty()) return
-        showToast("正在导出 ${jobIds.size} 项至系统相册...")
+        showToast("Exporting ${jobIds.size} items to system gallery...")
         viewModelScope.launch {
             val exported = withContext(Dispatchers.IO) {
                 var ok = 0
@@ -2129,9 +2129,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
                 ok
             }
             if (exported > 0) {
-                showToast("已导出 $exported 项至系统相册")
+                showToast("Exported $exported items to system gallery")
             } else {
-                showToast("所选项目尚未冲洗完成，无法导出")
+                showToast("Selected items are still developing — cannot export yet")
             }
         }
     }
@@ -2142,9 +2142,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         persistRecipe(next)
         syncRendererUniforms(next)
         if (mode != TiltShiftMode.OFF) {
-            showToast("移轴微缩：${mode.label}")
+            showToast("Tilt-shift miniature: ${mode.label}")
         } else {
-            showToast("已关闭移轴效果")
+            showToast("Tilt-shift off")
         }
     }
 
@@ -2179,7 +2179,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _recipe.value = next
         persistRecipe(next)
         syncRendererUniforms(next)
-        showToast("已重置移轴效果")
+        showToast("Tilt-shift reset")
     }
 
     // ==================== 1:1 Apple Photographic Styles Palette ====================
@@ -2195,9 +2195,9 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         persistRecipe(next)
         syncRendererUniforms(next)
         if (preset == AppleStylePreset.STANDARD) {
-            showToast("调色盘：标准（原味）")
+            showToast("Palette: Standard (natural)")
         } else {
-            showToast("调色盘：${preset.label}")
+            showToast("Palette: ${preset.label}")
         }
     }
 
@@ -2229,7 +2229,7 @@ class CameraViewModel(application: Application) : AndroidViewModel(application) 
         _recipe.value = next
         persistRecipe(next)
         syncRendererUniforms(next)
-        showToast("已重置调色盘")
+        showToast("Palette reset")
     }
 
     fun papersForStock(stock: FilmStock): List<PaperMedium> = app.engineManager.papersFor(stock)

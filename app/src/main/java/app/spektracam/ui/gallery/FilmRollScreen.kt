@@ -248,7 +248,7 @@ fun FilmRollScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = if (batchSelectMode) "退出多选" else "返回相机",
+                        contentDescription = if (batchSelectMode) "Exit Select" else "Back to Camera",
                         tint = Color(0xFFF2F2F4),
                         modifier = Modifier.size(21.dp)
                     )
@@ -258,23 +258,13 @@ fun FilmRollScreen(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (batchSelectMode) "已选 ${selectedIds.size} 项" else "相册",
+                        text = if (batchSelectMode) "${selectedIds.size} selected" else "Gallery",
                         color = if (batchSelectMode) Color(0xFFE8B84B) else Color(0xFFF5F5F7),
-                        fontSize = 19.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.2.sp
-                    )
-                    val active = jobs.count { it.status == DevelopStatus.QUEUED || it.status == DevelopStatus.DEVELOPING }
-                    Text(
-                        text = when {
-                            batchSelectMode -> "支持批量换卷、导出、印样(2–9张)与删除"
-                            active > 0 -> "正在冲洗 $active 张 · 共 ${jobs.size} 项"
-                            else -> "${jobs.size} 项 · 长按可多选"
-                        },
-                        color = if (active > 0 && !batchSelectMode) Color(0xFFD4A955) else Color(0xFF7D7D87),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.2.sp,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -297,7 +287,7 @@ fun FilmRollScreen(
                                 .padding(horizontal = 11.dp, vertical = 6.5.dp)
                         ) {
                             Text(
-                                text = if (allSelected) "全不选" else "全选",
+                                text = if (allSelected) "Deselect All" else "Select All",
                                 color = Color(0xFFEAEAEF),
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Medium
@@ -314,7 +304,7 @@ fun FilmRollScreen(
                                 .padding(horizontal = 12.dp, vertical = 6.5.dp)
                         ) {
                             Text(
-                                text = "完成",
+                                text = "Done",
                                 color = Color.Black,
                                 fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold
@@ -333,12 +323,12 @@ fun FilmRollScreen(
                                 .background(Color(0xFF151518))
                                 .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
                                 .clickable(onClick = onImportAlbumPhoto)
-                                .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "批量导入冲洗", tint = Color(0xFFE8B84B), modifier = Modifier.size(14.dp))
-                            Text("导入", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Batch Import", tint = Color(0xFFE8B84B), modifier = Modifier.size(14.dp))
+                            Text("Import", color = Color(0xFFEAEAEF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
 
                         // Multi-select Batch Management (Batch Delete / Redevelop / Export / Contact Sheet)
@@ -353,12 +343,12 @@ fun FilmRollScreen(
                                         batchSelectMode = true
                                         selectedIds = emptyList()
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                                    .padding(horizontal = 8.dp, vertical = 6.5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Icon(Icons.Outlined.Checklist, contentDescription = "批量管理", tint = Color(0xFFEAEAEF), modifier = Modifier.size(14.dp))
-                                Text("多选", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                Icon(Icons.Outlined.Checklist, contentDescription = "Batch", tint = Color(0xFFEAEAEF), modifier = Modifier.size(14.dp))
+                                Text("Select", color = Color(0xFFEAEAEF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
                         }
 
@@ -369,23 +359,41 @@ fun FilmRollScreen(
                                 .background(Color(0xFF151518))
                                 .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
                                 .clickable(onClick = onOpenDoubleExposureStudio)
-                                .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Outlined.Layers, contentDescription = "双图重曝", tint = Color(0xFFEAEAEF), modifier = Modifier.size(13.5.dp))
-                            Text("重曝", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Icon(Icons.Outlined.Layers, contentDescription = "Double Exposure", tint = Color(0xFFEAEAEF), modifier = Modifier.size(13.5.dp))
+                            Text("Double Exp", color = Color(0xFFEAEAEF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
             }
 
+            val active = jobs.count { it.status == DevelopStatus.QUEUED || it.status == DevelopStatus.DEVELOPING }
+            Text(
+                text = when {
+                    batchSelectMode -> "Supports batch re-develop, export, contact sheet (2–9) and delete"
+                    active > 0 -> "Developing $active · ${jobs.size} items total"
+                    else -> "${jobs.size} items · long-press to select"
+                },
+                color = if (active > 0 && !batchSelectMode) Color(0xFFD4A955) else Color(0xFF7D7D87),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 12.dp)
+                    .padding(bottom = 6.dp)
+            )
+
             if (jobs.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("还没有照片", color = Color(0xFFDCDCE2), fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                        Text("No photos yet", color = Color(0xFFDCDCE2), fontSize = 16.sp, fontWeight = FontWeight.Medium)
                         Spacer(Modifier.height(6.dp))
-                        Text("返回拍摄，或点击右上角「导入」一次选 1–9 张旧图冲成胶片", color = Color(0xFF72727C), fontSize = 12.sp)
+                        Text("Go back to shooting, or tap “Import” at the top right to develop 1–9 old photos as film", color = Color(0xFF72727C), fontSize = 12.sp)
                     }
                 }
             } else {
@@ -468,8 +476,8 @@ fun FilmRollScreen(
                 containerColor = Color(0xFF16161A),
                 titleContentColor = Color.White,
                 textContentColor = Color(0xFFB4B4BE),
-                title = { Text("批量删除 $count 项？", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
-                text = { Text("将从 TRED 相册与底片缓存中永久删除所选 $count 项，系统相册中已保存的成片副本不受影响。", fontSize = 13.sp) },
+                title = { Text("Delete $count items?", fontSize = 16.sp, fontWeight = FontWeight.SemiBold) },
+                text = { Text("Permanently removes the $count selected items from the TRED gallery and negative cache; copies already saved in the system gallery are untouched.", fontSize = 13.sp) },
                 confirmButton = {
                     TextButton(onClick = {
                         val toRemove = selectedIds
@@ -478,12 +486,12 @@ fun FilmRollScreen(
                         selectedIds = emptyList()
                         onBatchDelete(toRemove)
                     }) {
-                        Text("确认删除", color = Color(0xFFFF6B6B), fontWeight = FontWeight.SemiBold)
+                        Text("Delete", color = Color(0xFFFF6B6B), fontWeight = FontWeight.SemiBold)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showBatchDeleteConfirm = false }) {
-                        Text("取消", color = Color(0xFFA0A0AA))
+                        Text("Cancel", color = Color(0xFFA0A0AA))
                     }
                 }
             )
@@ -582,7 +590,7 @@ private fun GalleryBatchActionDock(
     ) {
         BatchDockButton(
             icon = Icons.Outlined.Filter,
-            label = "批量换卷",
+            label = "Change Film",
             enabled = redevelopableCount > 0,
             accent = Color(0xFFE8B84B),
             onClick = {
@@ -592,7 +600,7 @@ private fun GalleryBatchActionDock(
         )
         BatchDockButton(
             icon = Icons.Outlined.GridView,
-            label = if (contactReady) "印样(${contactSheetReadyCount})" else "印样(2-9)",
+            label = if (contactReady) "Sheet (${contactSheetReadyCount})" else "Sheet (2-9)",
             enabled = contactReady,
             accent = Color(0xFFE8B84B),
             onClick = {
@@ -602,7 +610,7 @@ private fun GalleryBatchActionDock(
         )
         BatchDockButton(
             icon = Icons.Outlined.FileDownload,
-            label = "批量导出",
+            label = "Export",
             enabled = exportableCount > 0,
             accent = Color(0xFFF2F2F5),
             onClick = {
@@ -612,7 +620,7 @@ private fun GalleryBatchActionDock(
         )
         BatchDockButton(
             icon = Icons.Outlined.DeleteOutline,
-            label = if (selectedCount > 0) "删除($selectedCount)" else "删除",
+            label = if (selectedCount > 0) "Delete ($selectedCount)" else "Delete",
             enabled = selectedCount > 0,
             accent = Color(0xFFFF6B6B),
             onClick = {
@@ -757,7 +765,7 @@ private fun MinimalGalleryTile(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.MotionPhotosOn,
-                        contentDescription = "实况",
+                        contentDescription = "Live",
                         tint = Color(0xFFF2F2F4),
                         modifier = Modifier.size(12.dp)
                     )
@@ -774,7 +782,7 @@ private fun MinimalGalleryTile(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Layers,
-                        contentDescription = "重曝",
+                        contentDescription = "Double Exp",
                         tint = Color(0xFFF2F2F4),
                         modifier = Modifier.size(12.dp)
                     )
@@ -800,7 +808,7 @@ private fun MinimalGalleryTile(
                     .background(Color(0xCC8A2626))
                     .padding(horizontal = 5.dp, vertical = 2.dp)
             ) {
-                Text("失败", color = Color.White, fontSize = 8.5.sp)
+                Text("Failed", color = Color.White, fontSize = 8.5.sp)
             }
         }
     }
@@ -935,7 +943,7 @@ private fun SwipeablePhotoViewer(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "返回相册",
+                        contentDescription = "Back to Gallery",
                         tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
@@ -983,12 +991,12 @@ private fun SwipeablePhotoViewer(
                         ) {
                             Icon(
                                 imageVector = if (playingLivePhoto) Icons.Outlined.Pause else Icons.Outlined.MotionPhotosOn,
-                                contentDescription = "实况",
+                                contentDescription = "Live",
                                 tint = if (playingLivePhoto) Color.Black else Color.White,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = "实况",
+                                text = "Live",
                                 color = if (playingLivePhoto) Color.Black else Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
@@ -1018,12 +1026,12 @@ private fun SwipeablePhotoViewer(
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Compare,
-                                contentDescription = "按住对比原图",
+                                contentDescription = "Hold to compare with original",
                                 tint = if (showingOriginal) Color.Black else Color.White,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
-                                text = if (showingOriginal) "原图" else "对比",
+                                text = if (showingOriginal) "Original" else "Compare",
                                 color = if (showingOriginal) Color.Black else Color.White,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium
@@ -1069,7 +1077,7 @@ private fun SwipeablePhotoViewer(
                     if (!currentJob.isVideo && currentJob.status == DevelopStatus.DONE) {
                         FloatingDockAction(
                             icon = Icons.Outlined.Tune,
-                            label = "编辑",
+                            label = "Edit",
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onOpenEditor(currentJob)
@@ -1077,7 +1085,7 @@ private fun SwipeablePhotoViewer(
                         )
                         FloatingDockAction(
                             icon = Icons.Outlined.Filter,
-                            label = "换卷",
+                            label = "Change Film",
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 showStockPicker = true
@@ -1086,18 +1094,18 @@ private fun SwipeablePhotoViewer(
                         if (currentJob.isDoubleExposure) {
                             FloatingDockAction(
                                 icon = Icons.Outlined.Layers,
-                                label = "重混",
+                                label = "Remix",
                                 onClick = { showDoubleExpRemix = true }
                             )
                         } else {
                             FloatingDockAction(
                                 icon = Icons.Outlined.AutoFixHigh,
-                                label = "配方",
+                                label = "Recipe",
                                 onClick = { showRecipeEditor = true }
                             )
                             FloatingDockAction(
                                 icon = Icons.Outlined.Layers,
-                                label = "叠曝①",
+                                label = "Double Exp ①",
                                 onClick = { onUseAsDoubleExposureFirst(currentJob) }
                             )
                         }
@@ -1105,7 +1113,7 @@ private fun SwipeablePhotoViewer(
 
                     FloatingDockAction(
                         icon = Icons.Outlined.Share,
-                        label = "分享",
+                        label = "Share",
                         onClick = {
                             val out = currentJob.outputPath?.let { File(it) }
                             if (out != null && out.isFile) {
@@ -1115,14 +1123,14 @@ private fun SwipeablePhotoViewer(
                                     putExtra(Intent.EXTRA_STREAM, uri)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 }
-                                context.startActivity(Intent.createChooser(intent, if (currentJob.isVideo) "分享视频" else "分享照片"))
+                                context.startActivity(Intent.createChooser(intent, if (currentJob.isVideo) "Share Video" else "Share Photo"))
                             }
                         }
                     )
 
                     FloatingDockAction(
                         icon = Icons.Outlined.DeleteOutline,
-                        label = "删除",
+                        label = "Delete",
                         tint = Color(0xFFE06666),
                         onClick = { pendingDeleteJob = currentJob }
                     )
@@ -1184,7 +1192,7 @@ private fun SwipeablePhotoViewer(
             containerColor = Color(0xFF141418),
             title = {
                 Text(
-                    text = if (deleteTarget.isVideo) "删除这段视频？" else "删除这张照片？",
+                    text = if (deleteTarget.isVideo) "Delete this video?" else "Delete this photo?",
                     color = Color.White,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold
@@ -1192,7 +1200,7 @@ private fun SwipeablePhotoViewer(
             },
             text = {
                 Text(
-                    text = "将移除应用内保存的底片和记录（不影响已存入系统相册的文件）。",
+                    text = "Removes the negative and record saved in the app (files already in the system gallery are unaffected).",
                     color = Color(0xFF9C9CA6),
                     fontSize = 13.sp
                 )
@@ -1207,12 +1215,12 @@ private fun SwipeablePhotoViewer(
                         onDelete(deleteTarget.id)
                     }
                 ) {
-                    Text("删除", color = Color(0xFFE05C5C), fontWeight = FontWeight.SemiBold)
+                    Text("Delete", color = Color(0xFFE05C5C), fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteJob = null }) {
-                    Text("取消", color = Color(0xFFD0D0D8))
+                    Text("Cancel", color = Color(0xFFD0D0D8))
                 }
             }
         )
@@ -1230,12 +1238,20 @@ private fun FloatingDockAction(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(19.dp))
-        Text(text = label, color = tint.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = label,
+            color = tint.copy(alpha = 0.85f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -1372,7 +1388,7 @@ private fun ViewerMediaPage(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.PlayArrow, contentDescription = "播放", tint = Color.White, modifier = Modifier.size(32.dp))
+                    Icon(Icons.Outlined.PlayArrow, contentDescription = "Play", tint = Color.White, modifier = Modifier.size(32.dp))
                 }
             }
         }
@@ -1460,7 +1476,7 @@ private fun ViewerMediaPage(
                 Text(job.progressMessage, color = Color(0xFFB5B5BE), fontSize = 12.5.sp)
             }
         } else {
-            Text(job.errorMessage ?: "无可用预览", color = Color(0xFFE06666), fontSize = 13.sp)
+            Text(job.errorMessage ?: "No preview available", color = Color(0xFFE06666), fontSize = 13.sp)
         }
 
         val mvPath = job.motionVideoPath
@@ -1529,7 +1545,7 @@ private fun DoubleExposureRemixSheet(
                 .padding(bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("双重曝光重混", color = Color(0xFFF5F5F7), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text("Double Exposure Remix", color = Color(0xFFF5F5F7), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(mode.desc, color = Color(0xFF8E8E98), fontSize = 12.sp)
 
             Row(
@@ -1560,7 +1576,7 @@ private fun DoubleExposureRemixSheet(
 
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("底片曝光权重", color = Color(0xFFE0E0E6), fontSize = 12.5.sp)
+                    Text("Negative Exposure Weight", color = Color(0xFFE0E0E6), fontSize = 12.5.sp)
                     Text(
                         text = "① ${((1f - balance) * 100).roundToInt()}% · ② ${(balance * 100).roundToInt()}%",
                         color = Color(0xFFB5B5BE),
@@ -1590,8 +1606,8 @@ private fun DoubleExposureRemixSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("水平翻转第 1 张底片", color = Color(0xFFF0F0F4), fontSize = 13.sp)
-                    Text("对称或反向构图重曝", color = Color(0xFF84848E), fontSize = 11.sp)
+                    Text("Flip negative 1 horizontally", color = Color(0xFFF0F0F4), fontSize = 13.sp)
+                    Text("Symmetric or reversed double exposure", color = Color(0xFF84848E), fontSize = 11.sp)
                 }
                 Switch(
                     checked = flipH,
@@ -1612,7 +1628,7 @@ private fun DoubleExposureRemixSheet(
                     .padding(vertical = 13.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("应用并重新冲洗", color = Color.Black, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Apply and Re-develop", color = Color.Black, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
             }
         }
     }

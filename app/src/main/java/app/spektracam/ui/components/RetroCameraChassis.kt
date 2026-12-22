@@ -197,7 +197,7 @@ fun RetroFilmMemoWindowButton(
     val accentStripe = livery?.accentStripe ?: Color(0xFFE6C88A)
     val shortCode = livery?.shortTitle?.ifBlank { livery.brandCode } ?: "35MM"
     val isoLabel = livery?.isoCode?.takeIf { it.isNotBlank() }?.let { "ISO $it" } ?: "35MM"
-    val stockName = activeStock?.name ?: "选择胶卷"
+    val stockName = activeStock?.name ?: "Choose Film"
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -492,14 +492,14 @@ fun RetroCanisterFloatingDrawer(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = "35MM 胶卷暗盒",
+                        text = "35MM Film Canister",
                         color = Color(0xFFE6C88A),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp
                     )
                     Text(
-                        text = "快切常用卷",
+                        text = "Quick Switch Films",
                         color = Color(0xFF888892),
                         fontSize = 10.5.sp
                     )
@@ -530,7 +530,7 @@ fun RetroCanisterFloatingDrawer(
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "无滤镜原图",
+                                text = "Unfiltered Original",
                                 color = if (directSel) Color.Black else Color.White.copy(alpha = 0.90f),
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -550,7 +550,7 @@ fun RetroCanisterFloatingDrawer(
                             .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "全部 ${stocks.size} 款 →",
+                            text = "All ${stocks.size} styles →",
                             color = Color(0xFFE6C88A),
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold
@@ -564,7 +564,7 @@ fun RetroCanisterFloatingDrawer(
                             .clickable(onClick = onClose),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color.White, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Default.Close, contentDescription = "Off", tint = Color.White, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -591,7 +591,7 @@ fun RetroCanisterFloatingDrawer(
                         if (stock.uid in favoriteStockUids) {
                             Icon(
                                 imageVector = Icons.Default.Star,
-                                contentDescription = "已收藏",
+                                contentDescription = "Favorited",
                                 tint = Color(0xFFE8B84B),
                                 modifier = Modifier
                                     .align(Alignment.TopStart)

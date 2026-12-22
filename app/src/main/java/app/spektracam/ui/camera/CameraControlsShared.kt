@@ -91,7 +91,7 @@ fun ManualExposurePanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = if (hw.manualExposure) "手动曝光 M" else "自动测光 AE",
+                text = if (hw.manualExposure) "Manual Exposure M" else "Auto Metering AE",
                 color = if (hw.manualExposure) CamColors.KodakAmber else CamColors.PaperIvory,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -106,7 +106,7 @@ fun ManualExposurePanel(
         if (!hw.manualExposure) {
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("曝光补偿 EV", color = CamColors.SilverMuted, fontSize = 11.sp)
+                Text("Exposure Comp EV", color = CamColors.SilverMuted, fontSize = 11.sp)
                 Text(
                     "%+.1f EV".format(hw.evCompensationStops),
                     color = CamColors.KodakAmber,
@@ -126,7 +126,7 @@ fun ManualExposurePanel(
         } else {
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("感光度 ISO", color = CamColors.SilverMuted, fontSize = 11.sp)
+                Text("Sensitivity ISO", color = CamColors.SilverMuted, fontSize = 11.sp)
                 Text(
                     "ISO ${hw.manualIso}",
                     color = CamColors.KodakAmber,
@@ -147,7 +147,7 @@ fun ManualExposurePanel(
                 kotlin.math.abs(shutterSteps[it] - hw.manualShutterNs)
             } ?: 5
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("快门速度 SS", color = CamColors.SilverMuted, fontSize = 11.sp)
+                Text("Shutter Speed SS", color = CamColors.SilverMuted, fontSize = 11.sp)
                 Text(
                     formatShutter(hw.manualShutterNs),
                     color = CamColors.KodakAmber,
@@ -254,14 +254,14 @@ fun GalleryThumbButton(
         if (bmp != null) {
             Image(
                 bitmap = bmp.asImageBitmap(),
-                contentDescription = "胶卷相册",
+                contentDescription = "Film Roll",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
             Icon(
                 imageVector = Icons.Default.PhotoLibrary,
-                contentDescription = "胶卷相册",
+                contentDescription = "Film Roll",
                 tint = CamColors.SilverMuted,
                 modifier = Modifier.size(22.dp)
             )

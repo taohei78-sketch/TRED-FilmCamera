@@ -62,23 +62,23 @@ import app.spektracam.util.AppLogger
 import app.spektracam.util.FindingSeverity
 
 private enum class LogFilterTab(val label: String) {
-    ALL("全部"),
-    ERRORS("报错"),
-    WARNINGS("警告"),
-    CAMERA("相机"),
-    ENGINE("冲洗引擎"),
-    MEDIA("实况视频")
+    ALL("All"),
+    ERRORS("Errors"),
+    WARNINGS("Warnings"),
+    CAMERA("Camera"),
+    ENGINE("Develop Engine"),
+    MEDIA("Live Video")
 }
 
 private val FEEDBACK_TAGS = listOf(
-    "实况照片",
-    "闪退卡顿",
-    "视频录像",
-    "色彩画质",
-    "镜头对焦",
-    "闪光灯",
-    "双重曝光",
-    "体验建议"
+    "Live Photo",
+    "Crashes & Lag",
+    "Video Recording",
+    "Color & Quality",
+    "Lens & Focus",
+    "Flash",
+    "Double Exposure",
+    "Suggestions"
 )
 
 /**
@@ -131,21 +131,21 @@ fun LogScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("诊断日志与反馈中心", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Text("自动体检 · 问题定位 · 一键打包反馈", color = CamColors.SilverMuted, fontSize = 11.sp)
+                Text("Diagnostic Log & Feedback Center", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text("Auto check-up · issue triage · one-tap feedback bundle", color = CamColors.SilverMuted, fontSize = 11.sp)
             }
             IconButton(onClick = { refreshKey++ }) {
-                Icon(Icons.Default.Refresh, contentDescription = "刷新", tint = Color.White)
+                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = Color.White)
             }
             IconButton(onClick = {
                 AppLogger.clearLogs(context)
                 refreshKey++
-                Toast.makeText(context, "历史日志已清空", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "Log history cleared", Toast.LENGTH_SHORT).show()
             }) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "清空", tint = CamColors.SilverMuted)
+                Icon(Icons.Default.DeleteOutline, contentDescription = "Clear", tint = CamColors.SilverMuted)
             }
         }
 
@@ -177,33 +177,33 @@ fun LogScreen(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     HealthMetricTile(
-                        label = "运行内存",
+                        label = "RAM",
                         value = health.ramText,
                         accent = if (health.isLowRam) Color(0xFFFFB74D) else Color(0xFF34D399),
                         modifier = Modifier.weight(1f)
                     )
                     HealthMetricTile(
-                        label = "剩余存储",
+                        label = "Free Storage",
                         value = "${"%.1f".format(health.storageFreeGb)} GB",
                         accent = if (health.storageFreeGb < 1.5f) Color(0xFFFFB74D) else Color(0xFF38BDF8),
                         modifier = Modifier.weight(0.7f)
                     )
                     HealthMetricTile(
-                        label = "异常计数",
-                        value = "${health.errorCount}错 / ${health.warnCount}警",
+                        label = "Issue Count",
+                        value = "${health.errorCount} errors / ${health.warnCount} warnings",
                         accent = if (health.errorCount > 0 || health.hasJavaCrash || health.hasNativeCrash) Color(0xFFEF5350) else Color(0xFF34D399),
                         modifier = Modifier.weight(0.85f)
                     )
                 }
 
                 Text(
-                    text = "视频编码能力：${health.videoCapability}",
+                    text = "Video encoding capability: ${health.videoCapability}",
                     color = Color(0xFFD2D6DE),
                     fontSize = 10.5.sp,
                     lineHeight = 14.5.sp
                 )
                 Text(
-                    text = "当前拍摄配置：${health.runtimeSnapshot}",
+                    text = "Current capture config: ${health.runtimeSnapshot}",
                     color = CamColors.SilverMuted,
                     fontSize = 10.5.sp,
                     lineHeight = 14.5.sp
@@ -212,7 +212,7 @@ fun LogScreen(
 
             // 2) Automatic Root-Cause Findings
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("自动排查结论", color = CamColors.SilverMuted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Automatic Findings", color = CamColors.SilverMuted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                 findings.forEach { f ->
                     val (bg, borderCol, iconVec, tint) = when (f.severity) {
                         FindingSeverity.ERROR -> Quad(Color(0xFF261416), Color(0xFFEF5350), Icons.Default.Error, Color(0xFFEF5350))
@@ -235,7 +235,7 @@ fun LogScreen(
                             Spacer(Modifier.height(2.dp))
                             Text(f.detail, color = Color(0xFFD5D8E0), fontSize = 11.sp, lineHeight = 15.5.sp)
                             Spacer(Modifier.height(3.dp))
-                            Text("建议：${f.suggestion}", color = tint.copy(alpha = 0.92f), fontSize = 10.5.sp, lineHeight = 14.5.sp)
+                            Text("Suggestion: ${f.suggestion}", color = tint.copy(alpha = 0.92f), fontSize = 10.5.sp, lineHeight = 14.5.sp)
                         }
                     }
                 }
@@ -251,7 +251,7 @@ fun LogScreen(
                     .padding(13.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text("选择问题类型并补充说明（将附在报告顶部）", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Choose an issue type and add a note (attached to the top of the report)", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -282,7 +282,7 @@ fun LogScreen(
                     onValueChange = { userNote = it },
                     modifier = Modifier.fillMaxWidth(),
                     maxLines = 3,
-                    placeholder = { Text("可选：简单描述怎么触发的（例如：用 800T 拍实况后在相册点不开）", fontSize = 11.5.sp) },
+                    placeholder = { Text("Optional: briefly describe how it happened (e.g. Live Photo shot with 800T won't open in the gallery)", fontSize = 11.5.sp) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = CamColors.KodakAmber,
                         unfocusedBorderColor = Color(0xFF2B2D36),
@@ -307,7 +307,7 @@ fun LogScreen(
                                 val ok = AppLogger.shareLogReport(context, selectedIssueTag, userNote)
                                 if (!ok) {
                                     AppLogger.copyLogReportToClipboard(context, selectedIssueTag, userNote)
-                                    Toast.makeText(context, "已复制完整反馈报告到剪贴板", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Full feedback report copied to clipboard", Toast.LENGTH_SHORT).show()
                                 }
                             }
                             .padding(vertical = 12.dp, horizontal = 10.dp),
@@ -316,7 +316,7 @@ fun LogScreen(
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("导出反馈报告 (.txt)", color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                        Text("Export Feedback Report (.txt)", color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                     }
 
                     Row(
@@ -329,7 +329,7 @@ fun LogScreen(
                                 val ok = AppLogger.copyLogReportToClipboard(context, selectedIssueTag, userNote)
                                 Toast.makeText(
                                     context,
-                                    if (ok) "已复制诊断反馈，可直接发微信/QQ" else "复制失败",
+                                    if (ok) "Diagnostic feedback copied — paste it into WeChat/QQ" else "Copy failed",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
@@ -339,7 +339,7 @@ fun LogScreen(
                     ) {
                         Icon(Icons.Default.ContentCopy, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(5.dp))
-                        Text("复制全部", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                        Text("Copy All", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }
@@ -351,7 +351,7 @@ fun LogScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("实时运行日志（最新在前 · 显示 ${filteredEntries.size} 条）", color = CamColors.SilverMuted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Live runtime log (newest first · ${filteredEntries.size} entries shown)", color = CamColors.SilverMuted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                 }
 
                 Row(
@@ -385,7 +385,7 @@ fun LogScreen(
                     onValueChange = { searchQuery = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text("按关键词过滤日志（如 MotionPhoto / flash / RAW）", fontSize = 11.5.sp) },
+                    placeholder = { Text("Filter the log by keyword (e.g. MotionPhoto / flash / RAW)", fontSize = 11.5.sp) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = CamColors.SilverMuted, modifier = Modifier.size(17.dp)) },
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Color.White.copy(alpha = 0.45f),
@@ -409,7 +409,7 @@ fun LogScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (filteredEntries.isEmpty()) {
-                            Text("当前筛选条件下暂无日志记录", color = CamColors.SilverMuted, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
+                            Text("No log entries match the current filter", color = CamColors.SilverMuted, fontSize = 11.sp, modifier = Modifier.padding(8.dp))
                         } else {
                             filteredEntries.forEach { entry ->
                                 val lvlColor = when (entry.level) {

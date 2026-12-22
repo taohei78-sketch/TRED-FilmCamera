@@ -59,11 +59,11 @@ fun GuideScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
             Column {
-                Text("上手教程", color = Color(0xFFF5F5F7), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("TRED v${BuildConfig.VERSION_NAME} 完整使用指南", color = Color(0xFF7D7D87), fontSize = 11.sp)
+                Text("Guide", color = Color(0xFFF5F5F7), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("TRED v${BuildConfig.VERSION_NAME} Complete Guide", color = Color(0xFF7D7D87), fontSize = 11.sp)
             }
         }
 
@@ -89,15 +89,15 @@ fun GuideScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME} 新版本更新了什么？",
+                            text = "What's new in v${BuildConfig.VERSION_NAME}?",
                             color = Color(0xFFE8B84B),
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                         Spacer(Modifier.height(2.dp))
-                        Text("查看动态交互式更新日志与历代版本亮点", color = Color(0xFFB5B5BE), fontSize = 11.sp)
+                        Text("Browse the interactive changelog and highlights from every release", color = Color(0xFFB5B5BE), fontSize = 11.sp)
                     }
-                    Text("更新日志 →", color = Color(0xFFE8B84B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text("Changelog →", color = Color(0xFFE8B84B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -115,51 +115,51 @@ fun GuideScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("重新播放聚光灯新手引导", color = Color(0xFFF2F2F5), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Replay the spotlight onboarding tour", color = Color(0xFFF2F2F5), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(2.dp))
-                        Text("回到相机画面，6 步实景高亮演示核心按键与手势", color = Color(0xFF9494A0), fontSize = 11.sp)
+                        Text("Back to the camera — 6 spotlighted steps show the key buttons and gestures", color = Color(0xFF9494A0), fontSize = 11.sp)
                     }
-                    Text("开始演示 →", color = Color(0xFFDCDCE4), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Start tour →", color = Color(0xFFDCDCE4), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
             GuideCard(
-                step = "01 · 127 款风格胶卷、特调 LUT 置顶与原图直出",
-                body = "• 点右下角胶卷盒打开风格库，涵盖置顶的「特调 LUT」（22 款 16-bit 光谱实测与特调 3D LUT）、「暗房胶片」（25 款）、「银盐胶卷」（47 款）与「数码直出」（33 款），并可在顶部一键切换「普通拍摄 · 原图直出（无滤镜）」。\n" +
-                    "• 常用记忆与收藏：自动记住上次使用的胶卷与浏览位置，点击星标即可在「★ 收藏」分栏及复古胶卷条最前方一键直达；点底部「配方」可微调曝光、色温、颗粒、光晕与相纸，并支持「TRED1:」配方口令与 4:5 暗房海报卡片分享。"
+                step = "01 · 127 film styles, Custom LUT pinned on top and unfiltered original",
+                body = "• Tap the film canister at the bottom right to open the style library: the pinned “Custom LUT” (22 measured 16-bit spectral and custom 3D LUTs), “Darkroom Film” (25), “Silver-Halide Film” (47) and “Digital Direct” (33), plus a one-tap switch at the top for “Plain Capture · Unfiltered Original”.\n" +
+                    "• Memory and favorites: the last used film and scroll position are remembered automatically; tap the star to pin it in the “★ Favorites” tab and at the front of the retro film strip. Tap “Recipe” at the bottom to fine-tune exposure, white balance, grain, halation and paper, and share “TRED1:” recipe codes or a 4:5 darkroom poster card."
             )
             GuideCard(
-                step = "02 · 苹果液态玻璃调色盘 & 光学移轴（小人国）",
-                body = "• 苹果调色盘（v2.10.0）：点快捷栏「调色盘」无缝进入专属界面，内置 15 款摄影风格（5 底色 + 9 氛围 + 标准）；拖动中间 9×9 点阵调节「色调（明暗反差）」与「颜色（色彩活力）」，滑动底部「调色板」滑块控制整体风格浓度，适配全部画幅。\n" +
-                    "• 光学移轴（v2.10.0）：点顶部「移轴」开启线性光微缩景观虚化，支持横 / 竖 / 斜三向焦点带调节，点「关」一键关闭收起。"
+                step = "02 · Apple Liquid Glass Palette & Optical Tilt-Shift (Miniature)",
+                body = "• Apple Palette (v2.10.0): tap “Palette” in the quick bar to open its dedicated screen with 15 photographic styles (5 base tones + 9 moods + standard); drag the 9×9 pad to adjust “Tone (contrast)” and “Color (vividness)”, and slide the bottom “Palette” slider to control overall style intensity. Works with every aspect ratio.\n" +
+                    "• Optical Tilt-Shift (v2.10.0): tap “Tilt” at the top to switch on linear-light miniature blur; adjust the focus band horizontally / vertically / diagonally, and tap “Off” to close it."
             )
             GuideCard(
-                step = "03 · 取景器专业手势：长按 AE/AF 锁、半屏对比与控光",
-                body = "• 长按 AE/AF 独立锁：在取景器任意主体上长按约 0.5 秒（轻震提示），即可独立锁定测光、对焦与白平衡，画面出现金色双线框与顶部「AE/AF LOCK」标识，点顶部标识或轻点画面解锁。\n" +
-                    "• 60fps 半屏分屏对比：点击顶部「分屏对比」图标，画面实时呈「左原图 / 右胶片」，拖动中央滑杆即时对比（绝不烙印进视频或实况）。\n" +
-                    "• 快捷控光与夜景纯净降噪：轻点对焦后上下滑可微调曝光；开启「A」高光保护自动兼顾高光与暗部，暗光夜景自动启用硬件多帧 MFNR 降噪；设置中可常驻直方图、九宫格与电子水平仪（±0.85° 金色轻震）。"
+                step = "03 · Pro viewfinder gestures: long-press AE/AF lock, split compare and light control",
+                body = "• Independent AE/AF lock: long-press about 0.5s on any subject in the viewfinder (with a light haptic tick) to lock metering, focus and white balance independently; a golden double-line frame and the top “AE/AF LOCK” badge appear, and tapping the badge or the frame unlocks.\n" +
+                    "• 60fps half-screen split compare: tap the “Split Compare” icon at the top to show the original on the left and the film on the right; drag the centre handle to compare instantly (never burned into video or Live Photos).\n" +
+                    "• Quick light control and clean night noise reduction: tap to focus, then swipe up/down to fine-tune exposure; “A” Highlight Protect balances highlights and shadows automatically, and low light turns on hardware multi-frame MFNR noise reduction; the histogram, composition grid and electronic level (±0.85° golden tick) can stay on from Settings."
             )
             GuideCard(
-                step = "04 · 焦段滚轮、4K 60fps HEVC 视频与 1–6 秒实况",
-                body = "• 徕卡无级焦段滚轮：点底部「XXmm」焦段胶囊可点选全部焦段（金色圆点代表原生光学镜头），点右侧金色刻度按钮可平滑无级变焦并自动磁吸原生光学焦段；设置中可开启 28–85mm 旁轴亮线取景框。\n" +
-                    "• 照片 / 实况 / 视频：快门下方拨盘默认居中在「照片」，左右滑动切换「视频」与「实况」。实况支持 1s–6s 弹簧滑动尺并按 Motion Photo 1.0 六大厂商格式封装写入 DCIM/Camera。\n" +
-                    "• 4K 60fps 高码率视频（v2.10.0）：默认硬件 HEVC (H.265) 编码，支持 720P / 1080P / 4K × 24 / 30 / 60 帧、标准/高画质/极清最高及 10–150 Mbps 自定义码率，实时套用全部 127 款风格与调色盘。"
+                step = "04 · Focal wheel, 4K 60fps HEVC video and 1–6s Live Photos",
+                body = "• Leica stepless focal wheel: tap the “XXmm” focal capsule at the bottom to pick any focal length (a gold dot marks a native optical lens), or tap the gold tick button on the right for smooth stepless zoom that snaps magnetically to native focal lengths; a 28–85mm rangefinder frameline can be enabled in Settings.\n" +
+                    "• Photo / Live / Video: the dial under the shutter starts centred on Photo — swipe left or right for Video and Live. Live Photos support a 1s–6s spring-loaded scale and are packaged as Motion Photo 1.0 in six major brands' formats into DCIM/Camera.\n" +
+                    "• 4K 60fps high-bitrate video (v2.10.0): hardware HEVC (H.265) by default, with 720P / 1080P / 4K × 24 / 30 / 60fps, Standard / High Quality / Ultra Max and a custom 10–150 Mbps bitrate, applying all 127 styles and the palette in real time."
             )
             GuideCard(
-                step = "05 · 相册批量导入、多选管理与 120fps GPU 修图",
-                body = "• 多图批量导入与多选管理：进入相册点右上角「导入」可一次选 1–9 张旧照排队冲洗；点「多选」或长按缩略图支持批量换卷重冲、生成 2–9 张 35mm 暗房接触印样、批量导出与删除。\n" +
-                    "• 沉浸式回看 & 120fps 修图：点开照片左右滑看、轻点隐藏界面；点「编辑」进入 120fps OpenGL 实时修图，支持自由裁剪旋转、光影、8 色相 HSL、5 点曲线与局部明暗。"
+                step = "05 · Gallery batch import, multi-select and 120fps GPU editing",
+                body = "• Batch import and multi-select: tap “Import” at the top right of the gallery to queue 1–9 old photos for developing; tap “Select” or long-press a thumbnail for batch re-develop with another film, a 2–9 frame 35mm contact sheet, batch export and delete.\n" +
+                    "• Immersive review & 120fps editing: open a photo and swipe left/right, tap to hide the UI; tap “Edit” for 120fps OpenGL editing with free crop and rotate, light, 8-hue HSL, 5-point curves and local brightness."
             )
             GuideCard(
-                step = "06 · 画廊白框署名、13 款黑边、双曝与照片地理位置",
-                body = "• 画廊白框 EXIF 铭牌与 13 款黑边：在「设置 → 边框与辅助」中可开启自动白框及自定义摄影师署名铭牌，或选用柯达/富士/电影卷/哈苏 6×6/XPan/4×5 等 13 款 1:1 真实黑边。\n" +
-                    "• 双重曝光：点左上角双圆图标可现场连拍叠影、选相册照片当底片①，或打开「双图重曝工坊」5 种光学混合合成。\n" +
-                    "• 照片位置信息与完整 EXIF（v2.10.0）：全 4 大引擎均完整保留机型与曝光 EXIF；在「设置 → 拍摄与构图」中可随时开启/关闭「照片位置信息」（默认关闭），开启后照片与视频自动记录拍摄地点。"
+                step = "06 · Gallery white-border credit, 13 film borders, double exposure and photo location",
+                body = "• Gallery white border EXIF plate and 13 film borders: in “Settings → Borders & Tools” you can enable the auto white border with a custom photographer credit plate, or pick one of 13 1:1 film borders such as Kodak / Fuji / Cine / Hasselblad 6×6 / XPan / 4×5.\n" +
+                    "• Double exposure: tap the double-circle icon at the top left to shoot overlapping frames on the spot, pick a gallery photo as negative ①, or open “Double Exposure Studio” for 5 optical blends.\n" +
+                    "• Photo location and full EXIF (v2.10.0): all 4 engines keep model and exposure EXIF; “Photo location” can be toggled any time in “Settings → Capture & Framing” (off by default), and once enabled photos and videos record where they were taken."
             )
             GuideCard(
-                step = "07 · 机械复古机身、120Hz 原生高刷、快门声与社区",
-                body = "• 点右上角「复古 / 极简」零压缩无缝切换莱卡风金属机械复古机身，支持音量键盲拍、定时自拍（3s/5s/10s）与宽敞横屏双手模式，进入设置/胶卷库/相册全速 120Hz 丝滑流畅。\n" +
-                    "• 设置中内置 5 种拟真机械快门声及静音、多节点「检测更新」（支持 GitHub 直连与夸克/百度/迅雷三网盘）及官方 QQ 交流群（① 1138185619 / ② 1127530631 / ③ 1130870372）。"
+                step = "07 · Mechanical retro body, native 120Hz, shutter sounds and community",
+                body = "• Tap “Retro / Minimal” at the top right to switch to the Leica-style metal mechanical body with zero compression and no black screen; volume-key blind shooting, self-timer (3s/5s/10s) and a roomy landscape two-handed mode are supported, and Settings / film library / gallery all scroll at full 120Hz.\n" +
+                    "• Settings includes 5 realistic mechanical shutter sounds plus silent, a multi-node “Check for updates” (GitHub direct plus Quark / Baidu / Xunlei mirrors) and the official QQ groups (① 1138185619 / ② 1127530631 / ③ 1130870372)."
             )
             Spacer(Modifier.height(16.dp))
         }

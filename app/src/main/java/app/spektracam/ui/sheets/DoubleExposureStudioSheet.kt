@@ -199,8 +199,8 @@ fun DoubleExposureStudioSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("双图重曝工坊", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("从系统相册任选 2 张照片实时预览并合成", color = CamColors.SilverMuted, fontSize = 11.sp)
+                    Text("Double Exposure Studio", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Pick any 2 photos from the gallery to preview and merge in real time", color = CamColors.SilverMuted, fontSize = 11.sp)
                 }
                 Row(
                     modifier = Modifier
@@ -214,7 +214,7 @@ fun DoubleExposureStudioSheet(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(Icons.Default.Collections, contentDescription = null, tint = Color.Black, modifier = Modifier.size(14.dp))
-                    Text("一键选2张", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("Pick 2 Photos", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -232,7 +232,7 @@ fun DoubleExposureStudioSheet(
                 if (p != null) {
                     Image(
                         bitmap = p.asImageBitmap(),
-                        contentDescription = "双重曝光实时预览",
+                        contentDescription = "Live Double Exposure Preview",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -242,8 +242,8 @@ fun DoubleExposureStudioSheet(
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(28.dp))
                         Spacer(Modifier.height(6.dp))
-                        Text("请选择相册中的第 1 张和第 2 张照片", color = Color.White.copy(alpha = 0.8f), fontSize = 12.5.sp)
-                        Text("支持人像剪影 + 晚霞/灯火/花丛等任意创意叠曝", color = CamColors.SilverMuted, fontSize = 10.5.sp)
+                        Text("Pick the 1st and 2nd photo from the gallery", color = Color.White.copy(alpha = 0.8f), fontSize = 12.5.sp)
+                        Text("Works for portrait silhouettes + sunsets, lights, flowers and any creative overlap", color = CamColors.SilverMuted, fontSize = 10.5.sp)
                     }
                 }
             }
@@ -255,7 +255,7 @@ fun DoubleExposureStudioSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AlbumPhotoSlot(
-                    label = "底片 ①",
+                    label = "Negative ①",
                     bmp = bmp1,
                     flipped = flip1H,
                     onPick = { pickPhoto1.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -275,11 +275,11 @@ fun DoubleExposureStudioSheet(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.SwapHoriz, contentDescription = "互换两张底片", tint = Color.White, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.SwapHoriz, contentDescription = "Swap the two negatives", tint = Color.White, modifier = Modifier.size(18.dp))
                 }
 
                 AlbumPhotoSlot(
-                    label = "底片 ②",
+                    label = "Negative ②",
                     bmp = bmp2,
                     flipped = flip2H,
                     onPick = { pickPhoto2.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -319,7 +319,7 @@ fun DoubleExposureStudioSheet(
             // Exposure Balance Slider
             Column {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("双层曝光权重", color = Color.White, fontSize = 12.sp)
+                    Text("Layer Exposure Weight", color = Color.White, fontSize = 12.sp)
                     Text(
                         text = "① ${((1f - balance) * 100).roundToInt()}% · ② ${(balance * 100).roundToInt()}%",
                         color = CamColors.KodakAmber,
@@ -350,9 +350,9 @@ fun DoubleExposureStudioSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("冲洗风格 / 胶卷", color = CamColors.SilverMuted, fontSize = 10.5.sp)
+                    Text("Develop Style / Film", color = CamColors.SilverMuted, fontSize = 10.5.sp)
                     Text(
-                        text = activeStock?.name ?: "选择胶卷风格",
+                        text = activeStock?.name ?: "Choose Film Style",
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -360,7 +360,7 @@ fun DoubleExposureStudioSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text("切换 (${stocks.size})", color = CamColors.KodakAmber, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                Text("Change (${stocks.size})", color = CamColors.KodakAmber, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
             }
 
             Row(
@@ -392,7 +392,7 @@ fun DoubleExposureStudioSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("同时生成画廊适配白框", color = Color.White, fontSize = 12.5.sp)
+                Text("Also add the gallery-ready white border", color = Color.White, fontSize = 12.5.sp)
                 Switch(
                     checked = studioRecipe.whiteBorderEnabled,
                     onCheckedChange = { on ->
@@ -421,7 +421,7 @@ fun DoubleExposureStudioSheet(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = if (ready) "合成并冲洗出片" else "请先选择 2 张照片",
+                    text = if (ready) "Merge and Develop" else "Pick 2 photos first",
                     color = if (ready) Color.Black else CamColors.SilverMuted,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold
@@ -481,7 +481,7 @@ private fun AlbumPhotoSlot(
         }
         Column(modifier = Modifier.weight(1f)) {
             Text(label, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (bmp != null) "点击更换" else "相册选取", color = CamColors.SilverMuted, fontSize = 9.5.sp)
+            Text(if (bmp != null) "Tap to replace" else "Pick from Gallery", color = CamColors.SilverMuted, fontSize = 9.5.sp)
         }
         if (bmp != null) {
             Box(
@@ -492,7 +492,7 @@ private fun AlbumPhotoSlot(
                     .padding(5.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Flip, contentDescription = "翻转", tint = if (flipped) Color.Black else Color.White, modifier = Modifier.size(13.dp))
+                Icon(Icons.Default.Flip, contentDescription = "Flip", tint = if (flipped) Color.Black else Color.White, modifier = Modifier.size(13.dp))
             }
         }
     }

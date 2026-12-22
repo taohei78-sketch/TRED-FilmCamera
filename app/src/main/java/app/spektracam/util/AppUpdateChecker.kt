@@ -93,17 +93,17 @@ object AppUpdateChecker {
         val candidates = mutableListOf<RemoteReleaseInfo>()
 
         // 1) Fastly jsDelivr CDN (blazingly fast across Mainland China without VPN, includes cloud drive URLs!)
-        fetchVersionManifest(CDN_FASTLY_VERSION_URL, "镜像节点")?.let { candidates.add(it) }
+        fetchVersionManifest(CDN_FASTLY_VERSION_URL, "Mirror node")?.let { candidates.add(it) }
 
         // 2) GitHub Releases official REST API (auto-tracks any newly published GitHub Release immediately!)
         fetchGithubReleasesApi()?.let { candidates.add(it) }
 
         // 3) Fallbacks if both primary sources failed (rate limit / network block)
         if (candidates.isEmpty()) {
-            fetchVersionManifest(CDN_JSDELIVR_VERSION_URL, "备用镜像")?.let { candidates.add(it) }
+            fetchVersionManifest(CDN_JSDELIVR_VERSION_URL, "Backup mirror")?.let { candidates.add(it) }
         }
         if (candidates.isEmpty()) {
-            fetchVersionManifest(RAW_GITHUB_VERSION_URL, "GitHub 源")?.let { candidates.add(it) }
+            fetchVersionManifest(RAW_GITHUB_VERSION_URL, "GitHub source")?.let { candidates.add(it) }
         }
         if (candidates.isEmpty()) {
             fetchGithubLatestRedirect()?.let { candidates.add(it) }
@@ -113,7 +113,7 @@ object AppUpdateChecker {
             AppLogger.w(TAG, "All update check endpoints unreachable")
             return@withContext UpdateCheckState.OfflineOrNoRelease(
                 currentVersion = current,
-                hint = "暂时无法连接更新服务器，可点下方直接使用网盘或 QQ 群获取最新版",
+                hint = "Could not reach the update server — use the mirrors or QQ group below to get the latest build",
                 mirrors = DownloadMirrorInfo()
             )
         }
@@ -143,7 +143,7 @@ object AppUpdateChecker {
             UpdateCheckState.UpdateAvailable(
                 currentVersion = current,
                 latestVersion = best.version,
-                releaseNotes = best.notes.ifBlank { "包含画质优化、功能升级与稳定性修复" },
+                releaseNotes = best.notes.ifBlank { "Includes image quality tuning, feature upgrades and stability fixes" },
                 downloadUrl = mergedMirrors.githubApkUrl,
                 sourceLabel = best.sourceLabel,
                 mirrors = mergedMirrors
@@ -271,7 +271,7 @@ object AppUpdateChecker {
                 if (ver.isNotBlank()) {
                     return RemoteReleaseInfo(
                         version = ver,
-                        notes = "发现 TRED v$ver 新版本，可选择 GitHub 直连或国内高速网盘下载安装。",
+                        notes = "TRED v$ver is available — download and install from GitHub directly or a fast mirror.",
                         sourceLabel = "GitHub",
                         mirrors = DownloadMirrorInfo(
                             githubReleaseUrl = loc,

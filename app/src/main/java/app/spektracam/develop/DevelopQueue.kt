@@ -114,7 +114,7 @@ class DevelopQueue(
         _frameCounter.value = if (frameNum >= 36) 1 else frameNum + 1
 
         val exifSummary = buildString {
-            if (awaitingMotionVideo || !motionVideoPath.isNullOrBlank()) append("LIVE 实况")
+            if (awaitingMotionVideo || !motionVideoPath.isNullOrBlank()) append("LIVE Photo")
             val shownMm = exifMap["framelineMm"] ?: exifMap["focal35mm"]
             shownMm?.let { if (isNotEmpty()) append(" · "); append("${it}mm") }
             exifMap["iso"]?.let { if (isNotEmpty()) append(" · "); append("ISO $it") }
@@ -126,7 +126,7 @@ class DevelopQueue(
             }
             if (wasFlashFired) {
                 if (isNotEmpty()) append(" · ")
-                append("闪光灯")
+                append("Flash")
             }
         }
 
@@ -146,10 +146,10 @@ class DevelopQueue(
             engineType = stock.engine,
             status = DevelopStatus.QUEUED,
             progressMessage = when {
-                awaitingMotionVideo -> "正在录制实况动态..."
-                stock.engine.isDirectDigital -> "正在直出成片..."
-                isRaw -> "正在冲洗底片..."
-                else -> "等待冲洗..."
+                awaitingMotionVideo -> "Recording Live Photo motion..."
+                stock.engine.isDirectDigital -> "Rendering direct photo..."
+                isRaw -> "Developing negative..."
+                else -> "Waiting to develop..."
             },
             exifSummary = exifSummary,
             gpsLatitude = gpsLatitude,
@@ -177,7 +177,7 @@ class DevelopQueue(
     fun attachMotionVideoToJob(jobId: String, mp4File: File, durationMs: Long = 1800L) {
         val existing = _jobs.value.firstOrNull { it.id == jobId } ?: return
         val newSummary = if (existing.exifSummary.contains("LIVE")) existing.exifSummary
-        else if (existing.exifSummary.isBlank()) "LIVE 实况" else "LIVE 实况 · ${existing.exifSummary}"
+        else if (existing.exifSummary.isBlank()) "LIVE Photo" else "LIVE Photo · ${existing.exifSummary}"
         val updated = existing.copy(
             motionVideoPath = mp4File.absolutePath,
             videoDurationMs = durationMs.coerceAtLeast(400L),
@@ -224,7 +224,7 @@ class DevelopQueue(
         val durLabel = "%02d:%02d".format(mm, ss)
 
         val summary = buildString {
-            append("视频 · ")
+            append("Video · ")
             append(durLabel)
             if (specLabel.isNotBlank()) {
                 append(" · ")
@@ -245,7 +245,7 @@ class DevelopQueue(
             stockName = stock.name,
             engineType = stock.engine,
             status = DevelopStatus.DONE,
-            progressMessage = "视频 $durLabel",
+            progressMessage = "Video $durLabel",
             exifSummary = summary,
             durationMs = durationMs
         )
@@ -284,13 +284,13 @@ class DevelopQueue(
         _frameCounter.value = if (frameNum >= 36) 1 else frameNum + 1
 
         val exifSummary = buildString {
-            append("重曝·${mode.shortLabel}")
+            append("Double Exp · ${mode.shortLabel}")
             val shownMm = exifMap["framelineMm"] ?: exifMap["focal35mm"]
             shownMm?.let { append(" · ${it}mm") }
             exifMap["iso"]?.let { append(" · ISO $it") }
             exifMap["shutter"]?.let { append(" · $it") }
             exifMap["aperture"]?.let { append(" · $it") }
-            if (wasFlashFired) append(" · 闪光灯")
+            if (wasFlashFired) append(" · Flash")
         }
 
         val job = DevelopJob(
@@ -310,7 +310,7 @@ class DevelopQueue(
             stockName = stock.name,
             engineType = stock.engine,
             status = DevelopStatus.QUEUED,
-            progressMessage = "正在合成双重曝光 (${mode.label})...",
+            progressMessage = "Compositing double exposure (${mode.label})...",
             exifSummary = exifSummary,
             gpsLatitude = gpsLatitude,
             gpsLongitude = gpsLongitude,
@@ -334,11 +334,11 @@ class DevelopQueue(
             isRaw = false,
             outputPath = contactSheetFile.absolutePath,
             recipe = recipe,
-            stockName = "35mm 暗房印样",
+            stockName = "35mm Contact Sheet",
             engineType = EngineType.OPEN_CAMERA,
             status = DevelopStatus.DONE,
-            progressMessage = "印样已完成 ($frameCount 格)",
-            exifSummary = "暗房接触印样 · $frameCount 格"
+            progressMessage = "Contact sheet done ($frameCount frames)",
+            exifSummary = "Darkroom contact sheet · $frameCount frames"
         )
         _jobs.value = listOf(job) + _jobs.value
         saveIndex()
@@ -372,7 +372,7 @@ class DevelopQueue(
             stockName = newStock.name,
             engineType = newStock.engine,
             status = DevelopStatus.QUEUED,
-            progressMessage = "等待重新冲洗...",
+            progressMessage = "Waiting to re-develop...",
             errorMessage = null
         )
         replaceJob(updated)
@@ -388,7 +388,8 @@ class DevelopQueue(
         flipFirstH: Boolean
     ) {
         val existing = _jobs.value.firstOrNull { it.id == jobId } ?: return
-        val updatedSummary = existing.exifSummary.replace(Regex("^重曝·[^·\\s]+"), "重曝·${mode.shortLabel}")
+        // Legacy Chinese marker (重曝·) is still accepted for summaries written by older builds.
+        val updatedSummary = existing.exifSummary.replace(Regex("^(?:Double Exp · |重曝·)[^·\\s]+"), "Double Exp · ${mode.shortLabel}")
         val updated = existing.copy(
             recipe = newRecipe,
             stockName = newStock.name,
@@ -398,7 +399,7 @@ class DevelopQueue(
             doubleExposureFlipFirstH = flipFirstH,
             exifSummary = updatedSummary,
             status = DevelopStatus.QUEUED,
-            progressMessage = "正在重新叠曝 (${mode.shortLabel})...",
+            progressMessage = "Re-compositing double exposure (${mode.shortLabel})...",
             errorMessage = null
         )
         replaceJob(updated)
@@ -407,14 +408,14 @@ class DevelopQueue(
 
     fun saveEditedPhotoForJob(jobId: String, editedJpegFile: File) {
         val existing = _jobs.value.firstOrNull { it.id == jobId } ?: return
-        val newSummary = if (existing.exifSummary.contains("已编辑")) existing.exifSummary
-        else if (existing.exifSummary.isBlank()) "已编辑" else "${existing.exifSummary} · 已编辑"
+        val newSummary = if (existing.exifSummary.contains("Edited") || existing.exifSummary.contains("已编辑")) existing.exifSummary
+        else if (existing.exifSummary.isBlank()) "Edited" else "${existing.exifSummary} · Edited"
         replaceJob(
             existing.copy(
                 outputPath = editedJpegFile.absolutePath,
                 exifSummary = newSummary,
                 status = DevelopStatus.DONE,
-                progressMessage = "编辑已保存"
+                progressMessage = "Edit saved"
             )
         )
         scope.launch(Dispatchers.IO) {
@@ -532,19 +533,19 @@ class DevelopQueue(
         val sourceFile = File(job.sourcePath)
         if (!sourceFile.isFile) {
             pendingMotionClips.remove(job.id)?.complete(null)
-            replaceJob(job.copy(status = DevelopStatus.FAILED, errorMessage = "原始底片文件已丢失"))
+            replaceJob(job.copy(status = DevelopStatus.FAILED, errorMessage = "Original negative file is missing"))
             return
         }
 
         val t0 = System.currentTimeMillis()
-        replaceJob(job.copy(status = DevelopStatus.DEVELOPING, progressMessage = "准备处理..."))
+        replaceJob(job.copy(status = DevelopStatus.DEVELOPING, progressMessage = "Preparing..."))
 
         var doubleExpTmp: File? = null
         try {
             engineManager.ensureInitialized()
             val stock = engineManager.getStockByUid(job.recipe.stockUid)
                 ?: engineManager.stocks.value.firstOrNull()
-                ?: throw IllegalStateException("未找到对应胶片")
+                ?: throw IllegalStateException("Film stock not found")
 
             val outFile = File(rollsDir, "DEV_${job.id}_${System.currentTimeMillis()}.jpg")
 
@@ -556,11 +557,11 @@ class DevelopQueue(
             if (job.isDoubleExposure) {
                 val secondFile = File(job.secondSourcePath!!)
                 if (!secondFile.isFile) {
-                    replaceJob(job.copy(status = DevelopStatus.FAILED, errorMessage = "双重曝光第 2 张底片已丢失"))
+                    replaceJob(job.copy(status = DevelopStatus.FAILED, errorMessage = "Double exposure frame 2 negative is missing"))
                     return
                 }
                 val mode = job.doubleExposureMode ?: DoubleExposureMode.ADDITIVE
-                updateProgress(job.id, "双重曝光合成中 (${mode.shortLabel})...")
+                updateProgress(job.id, "Compositing double exposure (${mode.shortLabel})...")
                 val tmp = File(context.cacheDir, "DE_MIX_${job.id}_${System.currentTimeMillis()}.jpg")
                 doubleExpTmp = tmp
                 val ok = DoubleExposureEngine.composeToFile(
@@ -575,7 +576,7 @@ class DevelopQueue(
                     flipFirstHorizontal = job.doubleExposureFlipFirstH
                 )
                 if (!ok) {
-                    replaceJob(job.copy(status = DevelopStatus.FAILED, errorMessage = "双重曝光合成失败"))
+                    replaceJob(job.copy(status = DevelopStatus.FAILED, errorMessage = "Double exposure compositing failed"))
                     return
                 }
                 developInputFile = tmp
@@ -607,7 +608,7 @@ class DevelopQueue(
             )
 
             if (!success) {
-                updateProgress(job.id, "正在兼容模式直出...")
+                updateProgress(job.id, "Rendering in compatibility mode...")
                 val lut = lutBaker.getOrBakeLut(job.recipe, stock)
                 val srcBmp = if (developIsRaw) {
                     DoubleExposureEngine.decodeRawOriginalUpright(developInputFile, maxEdge = 3200)
@@ -655,8 +656,8 @@ class DevelopQueue(
                 replaceJob(
                     job.copy(
                         status = DevelopStatus.FAILED,
-                        progressMessage = "冲洗失败",
-                        errorMessage = "未能生成照片，请重试或切换 JPEG 直出"
+                        progressMessage = "Develop failed",
+                        errorMessage = "Could not produce the photo — retry or switch to JPEG output"
                     )
                 )
                 return
@@ -685,7 +686,7 @@ class DevelopQueue(
             // Motion Photo file (MVIMG_*.jpg) is written to the system gallery!
             val waiter = pendingMotionClips[job.id]
             val awaitedMp4 = if (waiter != null) {
-                updateProgress(job.id, "等待实况动态完成...")
+                updateProgress(job.id, "Waiting for Live Photo motion to finish...")
                 val clip = withTimeoutOrNull(12_000L) { waiter.await() }
                 pendingMotionClips.remove(job.id)
                 clip
@@ -694,7 +695,7 @@ class DevelopQueue(
             val latestBeforeSave = _jobs.value.firstOrNull { it.id == job.id } ?: job
             val resolvedMp4 = awaitedMp4 ?: latestBeforeSave.motionVideoPath?.let { File(it) }
             val embeddedLive = if (resolvedMp4 != null && resolvedMp4.isFile) {
-                updateProgress(job.id, "封装全品牌实况照片...")
+                updateProgress(job.id, "Packaging Live Photo for all brands...")
                 MotionPhotoMuxer.embedMotionVideoInJpeg(
                     jpegFile = outFile,
                     mp4File = resolvedMp4,
@@ -712,7 +713,7 @@ class DevelopQueue(
                     outputPath = outFile.absolutePath,
                     motionVideoPath = resolvedMp4?.absolutePath ?: latestBeforeSave.motionVideoPath,
                     status = DevelopStatus.DONE,
-                    progressMessage = if (embeddedLive) "实况已完成" else "已完成 (${"%.1f".format(elapsed / 1000f)}s)",
+                    progressMessage = if (embeddedLive) "Live Photo finished" else "Done (${"%.1f".format(elapsed / 1000f)}s)",
                     durationMs = elapsed
                 )
             )
@@ -733,7 +734,7 @@ class DevelopQueue(
             replaceJob(
                 job.copy(
                     status = DevelopStatus.FAILED,
-                    progressMessage = "冲洗出错",
+                    progressMessage = "Develop error",
                     errorMessage = t.message ?: t.javaClass.simpleName
                 )
             )

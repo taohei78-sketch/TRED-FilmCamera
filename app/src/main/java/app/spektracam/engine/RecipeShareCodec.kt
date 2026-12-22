@@ -71,11 +71,11 @@ object RecipeShareCodec {
 
     fun buildShareSnippet(recipe: FilmRecipe, stockName: String): String {
         val token = encodeToken(recipe, stockName)
-        return "【TRED 胶片配方 · $stockName】\n" +
-            "色温 ${recipe.approxKelvin()}K · 曝光 %+.1fEV · 颗粒 ${(recipe.grainAmount * 100).roundToInt()}%% · 光晕 ${(recipe.halationAmount * 100).roundToInt()}%%\n"
+        return "[TRED Film Recipe · $stockName]\n" +
+            "White Balance ${recipe.approxKelvin()}K · Exposure %+.1fEV · Grain ${(recipe.grainAmount * 100).roundToInt()}%% · Halation ${(recipe.halationAmount * 100).roundToInt()}%%\n"
                 .format(recipe.exposureEv) +
             "$token\n" +
-            "复制整段打开 TRED → 暗房配方 →「口令导入」一键复刻同款色彩"
+            "Copy this whole message, open TRED → Darkroom Recipe → “Import Code” to recreate the same look in one tap"
     }
 
     fun decodeFromText(rawText: String, baseRecipe: FilmRecipe = FilmRecipe()): DecodedRecipe? {
@@ -142,7 +142,7 @@ object RecipeShareCodec {
 
         val accentInt = (stock?.accentColorHex?.toInt() ?: 0xFFE8B84B.toInt()) or (0xFF shl 24)
         val stockName = stock?.name ?: "TRED Film"
-        val engineLabel = stock?.engine?.displayName ?: "暗房胶片"
+        val engineLabel = stock?.engine?.displayName ?: "Darkroom Film"
         val token = encodeToken(recipe, stockName)
 
         // 1) Matte Obsidian Background + subtle top ambient warmth
@@ -230,19 +230,19 @@ object RecipeShareCodec {
 
         // 5) 2-Column Editorial Optical Spec Grid
         val specs = listOf(
-            "成片相纸 / 质感" to paperName.take(18),
-            "画面比例" to recipe.gate.label,
-            "色温 / 色调" to "${recipe.approxKelvin()}K · T %+.0f".format(recipe.tint * 100f),
-            "暗房曝光" to "%+.1f EV".format(recipe.exposureEv),
-            "胶片强度" to "${(recipe.filmStrength * 100).roundToInt()}%",
-            "高光保护 A" to if (recipe.smartExposureEnabled) "开 · ${recipe.dynamicRangeLevel.label}" else "关",
-            "边框样式" to when {
-                recipe.whiteBorderEnabled && recipe.whiteBorderExifEnabled -> "画廊白框 + 铭牌"
-                recipe.whiteBorderEnabled -> "自动画廊白框"
+            "Photo Paper / Texture" to paperName.take(18),
+            "Aspect Ratio" to recipe.gate.label,
+            "White Balance / Tint" to "${recipe.approxKelvin()}K · T %+.0f".format(recipe.tint * 100f),
+            "Darkroom Exposure" to "%+.1f EV".format(recipe.exposureEv),
+            "Film Strength" to "${(recipe.filmStrength * 100).roundToInt()}%",
+            "Highlight Protect A" to if (recipe.smartExposureEnabled) "On · ${recipe.dynamicRangeLevel.label}" else "Off",
+            "Border Style" to when {
+                recipe.whiteBorderEnabled && recipe.whiteBorderExifEnabled -> "Gallery White Border + Plate"
+                recipe.whiteBorderEnabled -> "Auto Gallery White Border"
                 recipe.activeRebateStyle != FilmRebateStyle.OFF -> recipe.activeRebateStyle.label
-                else -> "无边框"
+                else -> "No Border"
             },
-            "日期水印" to recipe.dateStampStyle.label
+            "Date Stamp" to recipe.dateStampStyle.label
         )
 
         val cardBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(20, 20, 25) }
@@ -279,8 +279,8 @@ object RecipeShareCodec {
 
         // 6) Visual Film Texture Bars (Grain & Halation)
         val barSectionY = 890f
-        drawTextureMeter(c, leftX, barSectionY, contentW, "银盐颗粒 GRAIN", recipe.grainAmount, Color.rgb(232, 184, 75))
-        drawTextureMeter(c, leftX, barSectionY + 88f, contentW, "红橙光晕 HALATION", recipe.halationAmount, Color.rgb(232, 102, 74))
+        drawTextureMeter(c, leftX, barSectionY, contentW, "SILVER GRAIN", recipe.grainAmount, Color.rgb(232, 184, 75))
+        drawTextureMeter(c, leftX, barSectionY + 88f, contentW, "RED-ORANGE HALATION", recipe.halationAmount, Color.rgb(232, 102, 74))
 
         // 7) Bottom Share Token Panel
         val tokTop = 1088f
@@ -299,7 +299,7 @@ object RecipeShareCodec {
             color = Color.rgb(232, 184, 75)
             textSize = 21f
         }
-        c.drawText("RECIPE CODE · 打开 TRED「暗房配方 → 口令导入」复刻", leftX + 24f, tokTop + 44f, tokHeader)
+        c.drawText("RECIPE CODE · Open TRED “Darkroom Recipe → Import Code” to recreate", leftX + 24f, tokTop + 44f, tokHeader)
 
         val tokPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Typeface.MONOSPACE

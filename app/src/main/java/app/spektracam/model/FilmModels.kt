@@ -6,27 +6,27 @@ package app.spektracam.model
 import java.util.UUID
 
 enum class EngineType(val displayName: String, val shortBadge: String) {
-    OPEN_CAMERA("数码直出", "直出"),
-    SPEKTRALAB("暗房胶片", "暗房"),
-    FOTUFILM("银盐胶卷", "银盐"),
-    CUSTOM_LUT("特调 LUT", "LUT");
+    OPEN_CAMERA("Digital Direct", "Direct"),
+    SPEKTRALAB("Darkroom Film", "Darkroom"),
+    FOTUFILM("Silver-Halide Film", "Silver"),
+    CUSTOM_LUT("Custom LUT", "LUT");
 
     val isDirectDigital: Boolean
         get() = this == OPEN_CAMERA || this == CUSTOM_LUT
 }
 
 enum class FilmCategory(val label: String) {
-    RECOMMENDED("精选推荐"),
-    ALL("全部"),
-    CLEAR_AIRY("清透日常"),
-    RETRO_CAM("经典相机"),
-    FUJI_SIM("富士色彩"),
-    CINE_MOOD("电影光影"),
-    COLOR_NEG("彩色负片"),
-    BW("黑白"),
-    SLIDE("反转片"),
-    CINE("电影卷"),
-    INSTANT("拍立得")
+    RECOMMENDED("Featured"),
+    ALL("All"),
+    CLEAR_AIRY("Clear Everyday"),
+    RETRO_CAM("Classic Camera"),
+    FUJI_SIM("Fuji Color"),
+    CINE_MOOD("Cine Light"),
+    COLOR_NEG("Color Negative"),
+    BW("B&W"),
+    SLIDE("Reversal"),
+    CINE("Cine Film"),
+    INSTANT("Instant")
 }
 
 /**
@@ -61,13 +61,13 @@ object RecommendedLookCatalog {
 }
 
 enum class ShootingMode(val label: String, val shortLabel: String) {
-    PHOTO("照片", "拍照"),
-    LIVE_PHOTO("实况", "实况"),
-    VIDEO("视频", "视频")
+    PHOTO("Photo", "Capture"),
+    LIVE_PHOTO("Live", "Live"),
+    VIDEO("Video", "Video")
 }
 
 enum class ShutterTimerOption(val seconds: Int, val label: String) {
-    OFF(0, "关"),
+    OFF(0, "Off"),
     SEC_3(3, "3s"),
     SEC_5(5, "5s"),
     SEC_10(10, "10s")
@@ -78,12 +78,12 @@ enum class ShutterSoundProfile(
     val subtitle: String,
     val isSilent: Boolean = false
 ) {
-    LEICA_M("旁轴布帘", "轻脆低沉，接近旁轴布帘快门"),
-    SLR_FM2("经典单反", "清亮干脆，带反光板回弹质感"),
-    MEDIUM_FORMAT("中画幅镜间", "浑厚扎实，中画幅镜间快门手感"),
-    COMPACT_GR("口袋街拍", "极短利落，适合街拍快抓"),
-    RETRO_CCD("复古卡片", "轻巧清脆，老式数码卡片机提示音"),
-    SILENT("静音", "关闭快门声，安静拍摄", isSilent = true)
+    LEICA_M("Rangefinder cloth", "Light, low and close to a rangefinder cloth shutter"),
+    SLR_FM2("Classic SLR", "Bright and crisp with mirror-slap character"),
+    MEDIUM_FORMAT("Medium-format leaf", "Deep and solid, like a medium-format leaf shutter"),
+    COMPACT_GR("Pocket street", "Very short and tight for quick street shots"),
+    RETRO_CCD("Retro compact", "Light and crisp, like an old compact camera beep"),
+    SILENT("Silent", "Shutter sound off for quiet shooting", isSilent = true)
 }
 
 enum class VideoCodecFormat(
@@ -91,8 +91,8 @@ enum class VideoCodecFormat(
     val shortLabel: String,
     val mimeType: String
 ) {
-    HEVC("HEVC (H.265 · 推荐)", "HEVC", "video/hevc"),
-    AVC("AVC (H.264 · 高兼容)", "H.264", "video/avc")
+    HEVC("HEVC (H.265 · Recommended)", "HEVC", "video/hevc"),
+    AVC("AVC (H.264 · Wide compatibility)", "H.264", "video/avc")
 }
 
 enum class VideoBitratePreset(
@@ -100,10 +100,10 @@ enum class VideoBitratePreset(
     val shortLabel: String,
     val scaleFactor: Float
 ) {
-    STANDARD("标准", "标准", 1.0f),
-    HIGH("高画质", "高画质", 1.50f),
-    MAX("极清最高", "极清", 2.20f),
-    CUSTOM("自定义", "自定义", 1.0f)
+    STANDARD("Standard", "Standard", 1.0f),
+    HIGH("High Quality", "High Quality", 1.50f),
+    MAX("Ultra Max", "Ultra", 2.20f),
+    CUSTOM("Custom", "Custom", 1.0f)
 }
 
 enum class VideoResolution(
@@ -134,9 +134,9 @@ enum class VideoResolution(
 }
 
 enum class VideoFrameRate(val label: String, val shortLabel: String, val fps: Int) {
-    FPS_24("24帧 · 电影感", "24", 24),
-    FPS_30("30帧 · 标准", "30", 30),
-    FPS_60("60帧 · 流畅", "60", 60)
+    FPS_24("24fps · Cinematic", "24", 24),
+    FPS_30("30fps · Standard", "30", 30),
+    FPS_60("60fps · Smooth", "60", 60)
 }
 
 data class FilmCatalogMemory(
@@ -177,28 +177,28 @@ enum class FilmGate(
     val aspectH: Float,
     val isPanoramic: Boolean = false
 ) {
-    FULL("full", "135", "全幅 3:4", "3:4", 3f, 4f),
-    GATE_135("135", "135", "135 全画幅 2:3", "135", 2f, 3f),
-    GATE_6X6("120_6x6", "120_6x6", "120 6×6 方幅", "6×6", 1f, 1f),
-    GATE_6X7("120_6x7", "120_6x7", "120 6×7 中幅", "6×7", 6f, 7f),
-    GATE_XPAN("135_xpan", "135_xpan", "XPan 宽幅 65:24", "XPAN", 65f, 24f, isPanoramic = true),
-    GATE_HALF("135_half", "135_half", "135 半格 3:4", "HALF", 3f, 4f)
+    FULL("full", "135", "Full 3:4", "3:4", 3f, 4f),
+    GATE_135("135", "135", "135 Full-frame 2:3", "135", 2f, 3f),
+    GATE_6X6("120_6x6", "120_6x6", "120 6×6 Square", "6×6", 1f, 1f),
+    GATE_6X7("120_6x7", "120_6x7", "120 6×7 Medium", "6×7", 6f, 7f),
+    GATE_XPAN("135_xpan", "135_xpan", "XPan Wide 65:24", "XPAN", 65f, 24f, isPanoramic = true),
+    GATE_HALF("135_half", "135_half", "135 Half-frame 3:4", "HALF", 3f, 4f)
 }
 
 enum class CapturePipelineMode(val label: String, val shortLabel: String) {
-    SPECTRAL_RAW("RAW 无损底片", "RAW"),
-    FAST_LUT("JPEG 快速直出", "JPG")
+    SPECTRAL_RAW("RAW Lossless Negative", "RAW"),
+    FAST_LUT("Fast JPEG Output", "JPG")
 }
 
 enum class CameraUiStyle(val label: String, val shortLabel: String) {
-    RANGEFINDER("极简界面", "极简"),
-    SKEUOMORPHIC("复古相机", "复古")
+    RANGEFINDER("Minimal UI", "Minimal"),
+    SKEUOMORPHIC("Retro Camera", "Retro")
 }
 
 enum class DateStampStyle(val id: String, val spkStyle: String, val label: String) {
-    OFF("off", "lcd", "关闭"),
-    LCD("lcd", "lcd", "电子数字"),
-    DOT("dot", "dot", "点阵日期")
+    OFF("off", "lcd", "Off"),
+    LCD("lcd", "lcd", "Digital"),
+    DOT("dot", "dot", "Dot-matrix date")
 }
 
 /**
@@ -213,32 +213,32 @@ enum class FilmRebateStyle(
     val shortLabel: String,
     val desc: String
 ) {
-    OFF("off", "关闭黑边", "关", "无黑边，完整画面输出"),
-    KODAK_35MM("kodak_35mm", "柯达 135 齿孔", "柯达135", "真实 35mm KS-1870 齿孔、琥珀橙卷标与 DX 边码"),
-    FUJI_35MM("fuji_35mm", "富士 135 齿孔", "富士135", "真实富士翠绿边码、135 齿孔与帧号标识"),
-    CINESTILL_ECN2("cinestill_ecn2", "电影卷 ECN-2", "电影35", "BH 电影齿孔、Keykode 红橙胶片编号与片基微晕"),
-    ILFORD_BW("ilford_bw", "伊尔福黑白 135", "伊尔福", "经典黑白银盐 135 齿孔与洁白边码印记"),
-    HASSELBLAD_6X6("hasselblad_6x6", "哈苏 V 型缺口", "哈苏6×6", "1:1 复原哈苏 A12 后背左侧双 V 型经典定位缺口"),
-    MAMIYA_6X7("mamiya_6x7", "玛米亚 120 中画幅", "120中幅", "无齿孔 120 中画幅黑边与经典三角形帧号"),
-    XPAN_PANO("xpan_pano", "XPan 双格齿孔", "XPan", "65×24 超宽全景连续双倍 35mm 齿孔片条"),
-    HALF_FRAME_135("half_frame_135", "半格机 135", "半格135", "经典半格竖幅两侧齿孔与双半格编号"),
-    LARGE_FORMAT_4X5("large_format_4x5", "4×5 大画幅散页", "4×5散页", "大画幅片盒四角压片卡扣凹口与暗房手感缺口代码"),
-    DARKROOM_FILED("darkroom_filed", "暗房手锉粗黑边", "手锉黑边", "致敬马格南手工锉削片夹的粗粝自然毛糙黑边"),
-    POLAROID_BLACK("polaroid_black", "拍立得哑光黑框", "拍立得黑", "1:1 复原 Polaroid 600 宽下巴纯黑哑光相纸框"),
-    CONTACT_SHEET("contact_sheet", "暗房印样条", "印样条", "经典暗房接触印样片条、卷号与选片红蜡笔角标")
+    OFF("off", "No Border", "Off", "No border — full frame output"),
+    KODAK_35MM("kodak_35mm", "Kodak 135 Sprockets", "Kodak135", "True 35mm KS-1870 sprockets, amber-orange edge print and DX edge codes"),
+    FUJI_35MM("fuji_35mm", "Fuji 135 Sprockets", "Fuji135", "True Fuji emerald edge codes, 135 sprockets and frame numbers"),
+    CINESTILL_ECN2("cinestill_ecn2", "Cine ECN-2", "Cine35", "BH cine sprockets, red-orange Keykode numbers and base halation"),
+    ILFORD_BW("ilford_bw", "Ilford B&W 135", "Ilford", "Classic B&W silver-halide 135 sprockets with white edge marks"),
+    HASSELBLAD_6X6("hasselblad_6x6", "Hasselblad V-Notch", "Hasselblad6×6", "1:1 recreation of the classic twin V notches on the left side of a Hasselblad A12 back"),
+    MAMIYA_6X7("mamiya_6x7", "Mamiya 120 Medium Format", "120Medium", "Borderless 120 medium-format edge with classic triangular frame numbers"),
+    XPAN_PANO("xpan_pano", "XPan Twin-Sprocket", "XPan", "65×24 ultra-wide panoramic strip with doubled 35mm sprockets"),
+    HALF_FRAME_135("half_frame_135", "Half-frame 135", "Half135", "Classic half-frame vertical sprockets with twin half-frame numbers"),
+    LARGE_FORMAT_4X5("large_format_4x5", "4×5 Sheet Film", "4×5Sheet", "Large-format holder corner notches and darkroom notch codes"),
+    DARKROOM_FILED("darkroom_filed", "Hand-Filed Darkroom Border", "Hand-filed", "A rough, natural border in tribute to hand-filed Magnum carriers"),
+    POLAROID_BLACK("polaroid_black", "Polaroid Matte Black Frame", "Polaroid black", "1:1 recreation of the Polaroid 600 wide-chin matte black paper frame"),
+    CONTACT_SHEET("contact_sheet", "Contact Sheet Strip", "Sheet strip", "Classic darkroom contact strip with roll number and red grease-pencil select marks")
 }
 
 enum class FlashMode(val label: String) {
-    OFF("关"),
-    AUTO("自动闪光"),
-    ON("强制闪光"),
-    TORCH("常亮补光")
+    OFF("Off"),
+    AUTO("Auto Flash"),
+    ON("Fill Flash"),
+    TORCH("Torch On")
 }
 
 enum class DynamicRangeLevel(val tierIndex: Int, val label: String) {
-    STANDARD(1, "标准"),
-    STRONG(2, "较强"),
-    EXTREME(3, "大光比")
+    STANDARD(1, "Standard"),
+    STRONG(2, "Brighter"),
+    EXTREME(3, "High Contrast Scene")
 }
 
 enum class DoubleExposureMode(
@@ -248,11 +248,11 @@ enum class DoubleExposureMode(
     val desc: String,
     val shaderIndex: Int
 ) {
-    ADDITIVE("additive", "胶片加光", "加光", "模拟胶片二次感光叠加，高光过渡自然", 0),
-    SCREEN("screen", "剪影滤色", "剪影", "暗部轮廓里透出第二张画面，适合人像叠景", 1),
-    BRIGHT("bright", "高光透叠", "高光", "保留两张照片较亮的部分，适合夜景与灯光", 2),
-    DARK("dark", "暗影压叠", "暗影", "保留较暗的轮廓纹理，适合树影与建筑剪影", 3),
-    AVERAGE("average", "柔和融合", "融合", "按比例均匀叠化两张画面，层次温和细腻", 4)
+    ADDITIVE("additive", "Film Add Light", "Add Light", "Simulates a second film exposure with natural highlight roll-off", 0),
+    SCREEN("screen", "Silhouette Screen", "Silhouette", "The second image shows through dark silhouettes — good for portraits", 1),
+    BRIGHT("bright", "Highlight Screen", "Highlights", "Keeps the brighter parts of both frames — good for night scenes and lights", 2),
+    DARK("dark", "Shadow Multiply", "Shadow", "Keeps darker contours and textures — good for foliage shadows and building silhouettes", 3),
+    AVERAGE("average", "Soft Blend", "Blend", "Blends both frames evenly by weight with gentle gradation", 4)
 }
 
 data class DoubleExposureState(
@@ -282,10 +282,10 @@ enum class TiltShiftMode(
     val shortLabel: String,
     val shaderIndex: Int
 ) {
-    OFF("关闭", "关", 0),
-    HORIZONTAL("横向移轴", "横", 1),
-    VERTICAL("竖向移轴", "竖", 2),
-    RADIAL("环形聚焦", "环", 3)
+    OFF("Off", "Off", 0),
+    HORIZONTAL("Horizontal Tilt", "H", 1),
+    VERTICAL("Vertical Tilt", "V", 2),
+    RADIAL("Ring Focus", "Ring", 3)
 }
 
 /**
@@ -301,23 +301,23 @@ enum class AppleStylePreset(
     val swatchHex: Long,
     val isMono: Boolean = false
 ) {
-    STANDARD("标准", "默认", 0.00f, 0.00f, 0.00f, 0xFF9E9EA6),
-    // Undertones (底色)
-    COOL_ROSE("冷玫瑰", "底色", 0.08f, -0.06f, 0.55f, 0xFFE5A4B4),
-    NEUTRAL("中性", "底色", 0.04f, -0.08f, 0.50f, 0xFFD2D4DA),
-    ROSE_GOLD("玫瑰金", "底色", 0.05f, 0.08f, 0.55f, 0xFFE6B19A),
-    GOLD("金色", "底色", 0.02f, 0.14f, 0.55f, 0xFFE5C175),
-    AMBER("琥珀色", "底色", -0.06f, 0.22f, 0.60f, 0xFFD9954E),
-    // Moods (氛围)
-    VIBRANT("鲜明", "氛围", 0.06f, 0.34f, 0.60f, 0xFFFF8C42),
-    NATURAL("自然", "氛围", -0.04f, 0.04f, 0.50f, 0xFF7CB48C),
-    LUMINOUS("明朗", "氛围", 0.28f, 0.08f, 0.60f, 0xFFF3E2B3),
-    DRAMATIC("戏剧", "氛围", -0.34f, 0.12f, 0.65f, 0xFF5B6B82),
-    QUIET("静谧", "氛围", -0.18f, -0.26f, 0.60f, 0xFF6B7F8E),
-    COZY("舒适", "氛围", 0.08f, 0.10f, 0.60f, 0xFFD6A87C),
-    ETHEREAL("空灵", "氛围", 0.38f, -0.18f, 0.65f, 0xFFDCE4F2),
-    MUTED_BW("柔和黑白", "氛围", 0.10f, 0.00f, 0.85f, 0xFF9A9AA0, isMono = true),
-    STARK_BW("强烈黑白", "氛围", -0.26f, 0.00f, 0.90f, 0xFF3E3E44, isMono = true)
+    STANDARD("Standard", "Default", 0.00f, 0.00f, 0.00f, 0xFF9E9EA6),
+    // Undertones (base tones)
+    COOL_ROSE("Cool Rose", "Base Tone", 0.08f, -0.06f, 0.55f, 0xFFE5A4B4),
+    NEUTRAL("Neutral", "Base Tone", 0.04f, -0.08f, 0.50f, 0xFFD2D4DA),
+    ROSE_GOLD("Rose Gold", "Base Tone", 0.05f, 0.08f, 0.55f, 0xFFE6B19A),
+    GOLD("Gold", "Base Tone", 0.02f, 0.14f, 0.55f, 0xFFE5C175),
+    AMBER("Amber", "Base Tone", -0.06f, 0.22f, 0.60f, 0xFFD9954E),
+    // Moods (moods)
+    VIBRANT("Vivid", "Mood", 0.06f, 0.34f, 0.60f, 0xFFFF8C42),
+    NATURAL("Natural", "Mood", -0.04f, 0.04f, 0.50f, 0xFF7CB48C),
+    LUMINOUS("Bright", "Mood", 0.28f, 0.08f, 0.60f, 0xFFF3E2B3),
+    DRAMATIC("Dramatic", "Mood", -0.34f, 0.12f, 0.65f, 0xFF5B6B82),
+    QUIET("Quiet", "Mood", -0.18f, -0.26f, 0.60f, 0xFF6B7F8E),
+    COZY("Cozy", "Mood", 0.08f, 0.10f, 0.60f, 0xFFD6A87C),
+    ETHEREAL("Ethereal", "Mood", 0.38f, -0.18f, 0.65f, 0xFFDCE4F2),
+    MUTED_BW("Soft B&W", "Mood", 0.10f, 0.00f, 0.85f, 0xFF9A9AA0, isMono = true),
+    STARK_BW("Punchy B&W", "Mood", -0.26f, 0.00f, 0.90f, 0xFF3E3E44, isMono = true)
 }
 
 data class FilmRecipe(
@@ -340,12 +340,12 @@ data class FilmRecipe(
     val captureMode: CapturePipelineMode = CapturePipelineMode.SPECTRAL_RAW,
     val smartExposureEnabled: Boolean = true,
     val dynamicRangeLevel: DynamicRangeLevel = DynamicRangeLevel.STANDARD,
-    // Studio Optical Tilt-Shift Miniature ("小人国") controls
+    // Studio Optical Tilt-Shift Miniature ("Miniature") controls
     val tiltShiftMode: TiltShiftMode = TiltShiftMode.OFF,
     val tiltShiftCenter: Float = 0.50f,
     val tiltShiftBandWidth: Float = 0.22f,
     val tiltShiftBlur: Float = 0.72f,
-    // 1:1 Apple Photographic Styles Control Pad ("苹果调色盘")
+    // 1:1 Apple Photographic Styles Control Pad ("Apple Palette")
     val appleStylePreset: AppleStylePreset = AppleStylePreset.STANDARD,
     val appleTone: Float = 0f,            // Y-axis: -1.0 (-100) .. +1.0 (+100)
     val appleColor: Float = 0f,           // X-axis: -1.0 (-100) .. +1.0 (+100)
@@ -415,7 +415,7 @@ data class DevelopJob(
     val stockName: String,
     val engineType: EngineType,
     val status: DevelopStatus = DevelopStatus.QUEUED,
-    val progressMessage: String = "等待冲洗...",
+    val progressMessage: String = "Waiting to develop...",
     val errorMessage: String? = null,
     val exifSummary: String = "",
     val mediaStoreUri: String? = null,

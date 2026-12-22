@@ -1,4 +1,4 @@
-// SpektraCam - 1:1 Apple Photographic Styles Palette ("苹果调色盘") Engine
+// SpektraCam - 1:1 Apple Photographic Styles Palette ("Apple Palette") Engine
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.spektracam.engine
 
@@ -16,18 +16,18 @@ import kotlin.math.roundToInt
 
 /**
  * 1:1 Faithful Color Science Engine for Apple iPhone 16/17 Photographic Styles Palette
- * ("摄影风格调色盘" — Undertones + Moods + 2D Tone/Color Pad + Palette Intensity).
+ * ("Photographic Style Palette" — Undertones + Moods + 2D Tone/Color Pad + Palette Intensity).
  *
  * Matches the live OpenGL ES 3.0 shader math in FilmPreviewRenderer bit-for-bit:
- * 1) Undertones (冷玫瑰/中性/玫瑰金/金色/琥珀色): skin-hue-aware undertone sculpting
+ * 1) Undertones (Cool Rose / Neutral / Rose Gold / Gold / Amber): skin-hue-aware undertone sculpting
  *    protecting skies & foliage while shaping portrait skin warmth/rose/gold + subtle harmony.
- * 2) Moods (鲜明/自然/明朗/戏剧/静谧/舒适/空灵/柔和黑白/强烈黑白): localized highlight-safe
+ * 2) Moods (Vivid / Natural / Bright / Dramatic / Quiet / Cozy / Ethereal / Soft B&W / Punchy B&W): localized highlight-safe
  *    shadow/midtone tone mapping & chromatic atmosphere.
- * 3) 2D Pad Y-axis (Tone / 色调 -100..+100): smooth highlight-preserving midtone/shadow gamma &
+ * 3) 2D Pad Y-axis (Tone -100..+100): smooth highlight-preserving midtone/shadow gamma &
  *    local contrast curve (Up = airy luminous lift, Down = deep dramatic shadows).
- * 4) 2D Pad X-axis (Color / 色彩 -100..+100): perceptual vibrance/colorfulness with warm-skin guard
+ * 4) 2D Pad X-axis (Color -100..+100): perceptual vibrance/colorfulness with warm-skin guard
  *    (Left -> muted/B&W at -100, Right -> rich vibrant color).
- * 5) Bottom Bar (Palette / 调色板 0..100): scales Undertone/Mood signature intensity smoothly.
+ * 5) Bottom Bar (Palette 0..100): scales Undertone/Mood signature intensity smoothly.
  *
  * Runs multi-threaded via ParallelPixelExecutor (< 60ms on 12MP photos; 0ms no-op when inactive).
  */
@@ -74,7 +74,7 @@ object ApplePaletteEngine {
             )
         }
 
-        // Preset signature base values — scaled smoothly 0%..145% by the bottom "调色板" (Palette) slider!
+        // Preset signature base values — scaled smoothly 0%..145% by the bottom "Palette" (Palette) slider!
         var skinWarm = 0f
         var skinRose = 0f
         var skinLum = 0f
@@ -89,13 +89,13 @@ object ApplePaletteEngine {
 
         when (preset) {
             AppleStylePreset.STANDARD -> {
-                // In Standard mode, dragging "调色板" (0..100) smoothly adds Apple photographic richness,
+                // In Standard mode, dragging "Palette" (0..100) smoothly adds Apple photographic richness,
                 // crisp micro-contrast & natural vibrancy (0 = pure untouched baseline).
                 shLift = -0.042f
                 mCont = 0.22f
                 presetColorShift = 0.26f
             }
-            // === Undertones (底色) ===
+            // === Undertones (base tones) ===
             AppleStylePreset.COOL_ROSE -> {
                 skinWarm = -0.48f; skinRose = 0.62f; skinLum = 0.09f
                 shLift = 0.04f; mCont = 0.04f
@@ -126,7 +126,7 @@ object ApplePaletteEngine {
                 tR = 0.082f; tG = 0.028f; tB = -0.074f
                 presetColorShift = 0.22f
             }
-            // === Moods (氛围) ===
+            // === Moods (moods) ===
             AppleStylePreset.VIBRANT -> {
                 skinWarm = 0.08f; skinLum = 0.06f
                 shLift = 0.05f; mCont = 0.18f
@@ -183,7 +183,7 @@ object ApplePaletteEngine {
             }
         }
 
-        // Bottom "调色板" slider scales the entire active style's strength smoothly from 0% (clean) to 140% (lush)!
+        // Bottom "Palette" slider scales the entire active style's strength smoothly from 0% (clean) to 140% (lush)!
         val pGain = if (preset == AppleStylePreset.STANDARD) p else (p * 1.40f)
         val effTone = (t + presetToneShift * pGain * 0.55f).coerceIn(-1f, 1f)
         val effColor = (c + presetColorShift * pGain * 0.72f).coerceIn(-1f, 1f)

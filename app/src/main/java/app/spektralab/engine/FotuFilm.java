@@ -104,8 +104,8 @@ public final class FotuFilm {
             "Eterna CP", "Eterna CP 3521XD",
             "EXR 5386", "Agfa CP30",
             "Ilfochrome CPS-1K", "Ilfochrome CLM-1K",
-            "数字参考 · 无相纸",
-            "Negative · 负片", "Cineon Log · 调色",
+            "Digital reference · no paper",
+            "Negative · Negative", "Cineon Log · Graded",
     };
 
     /** The table each medium is printed through; the screen ignores its sheet. */
@@ -155,11 +155,11 @@ public final class FotuFilm {
             this.brand = (cut > 0 ? subtitle.substring(0, cut) : subtitle).trim();
         }
 
-        /** The word the card carries after the name: 反转 / 黑白 / 一次成像. */
+        /** The word the card carries after the name: reversal / B&W / instant. */
         public String kindMark() {
-            if (reflection) return "一次成像";
-            if (reversal) return "反转";
-            if (monochrome) return "黑白";
+            if (reflection) return "Instant";
+            if (reversal) return "Reversal";
+            if (monochrome) return "B&W";
             return "";
         }
     }
@@ -265,7 +265,7 @@ public final class FotuFilm {
      * still here": a cleaner that trims `filesDir`, a copy interrupted by a full
      * disk, or a build that shipped a new sheet without a new marker all leave
      * it in place while a file it names is gone. The failure then surfaces as
-     * `fotufilm 渲染失败（返回 2）` -- the host could not read a table -- with
+     * `fotufilm render failed (returned 2)` -- the host could not read a table -- with
      * nothing pointing at the cause. Fifteen `stat` calls once per launch turn
      * that into a re-copy.
      */
@@ -390,7 +390,7 @@ public final class FotuFilm {
      * What the host printed during the last render, verbatim.
      *
      * <p>`printf` in an Android app goes nowhere, so a failure arrived as a
-     * bare integer -- "fotufilm 渲染失败（返回 1）" with no reason was all the
+     * bare integer -- "fotufilm render failed (returned 1)" with no reason was all the
      * app could ever say. The JNI points the two descriptors at a pipe for the
      * duration of the call and hands the text back here.
      */
@@ -408,10 +408,10 @@ public final class FotuFilm {
             load();
             line = nativeBuildInfo();
         } catch (Throwable t) {
-            line = "fotufilm-native 未加载（" + t.getClass().getSimpleName() + "）";
+            line = "fotufilm-native not loaded (" + t.getClass().getSimpleName() + "）";
         }
         final int stocks = readCatalog(context).size();
-        if (stocks > 0) line += " · " + stocks + " 支胶片 · " + MEDIUMS.length + " 种媒介";
+        if (stocks > 0) line += " · " + stocks + " film profiles · " + MEDIUMS.length + " media types";
         return line;
     }
 

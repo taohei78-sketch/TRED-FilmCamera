@@ -37,7 +37,7 @@ class PresetRepository(context: Context) {
     }
 
     fun savePreset(name: String, stockName: String, recipe: FilmRecipe): CustomPreset {
-        val trimmed = name.trim().ifEmpty { "自定义配方 ${_presets.value.size + 1}" }
+        val trimmed = name.trim().ifEmpty { "Custom Recipe ${_presets.value.size + 1}" }
         val preset = CustomPreset(
             name = trimmed,
             stockName = stockName,
@@ -59,7 +59,7 @@ class PresetRepository(context: Context) {
             .replace(Regex("(?i)gloam\\s*"), "")
             .replace("  ", " ")
             .trim()
-            .ifEmpty { "复古胶片" }
+            .ifEmpty { "Retro Film" }
     }
 
     private val retiredStarterIds = setOf(
@@ -196,7 +196,7 @@ class PresetRepository(context: Context) {
     private fun defaultStarterPresets(): List<CustomPreset> = listOf(
         CustomPreset(
             id = "starter-night-800t",
-            name = "夜景 800T",
+            name = "Night 800T",
             stockName = "CineStill 800T",
             recipe = FilmRecipe(
                 stockUid = "spk:cinestill_800t",
@@ -210,7 +210,7 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-c200",
-            name = "富士 C200 日常",
+            name = "Fuji C200 Everyday",
             stockName = "Fujifilm C200",
             recipe = FilmRecipe(
                 stockUid = "spk:fujifilm_c200",
@@ -224,8 +224,8 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-lut-agfa-vista",
-            name = "爱克发 Vista 100",
-            stockName = "爱克发 Vista 100 · 德系鲜艳",
+            name = "Agfa Vista 100",
+            stockName = "Agfa Vista 100 · German Vivid",
             recipe = FilmRecipe(
                 stockUid = "lut:sfl_agfa_vista_100",
                 paperId = "lut_standard",
@@ -238,8 +238,8 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-lut-natura-1600",
-            name = "富士 Natura 1600",
-            stockName = "富士 Natura 1600 · 月光",
+            name = "Fuji Natura 1600",
+            stockName = "Fuji Natura 1600 · Moonlight",
             recipe = FilmRecipe(
                 stockUid = "lut:sfl_fuji_natura_1600",
                 paperId = "lut_standard",
@@ -252,8 +252,8 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-fuji-classic-neg",
-            name = "富士经典负片 NC",
-            stockName = "富士经典负片 NC",
+            name = "Fuji Classic Negative NC",
+            stockName = "Fuji Classic Negative NC",
             recipe = FilmRecipe(
                 stockUid = "drt:fuji_classic_neg",
                 paperId = "drt_standard",
@@ -266,7 +266,7 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-gold-200",
-            name = "柯达金 200",
+            name = "Kodak Gold 200",
             stockName = "Kodak Gold 200",
             recipe = FilmRecipe(
                 stockUid = "spk:kodak_gold_200",
@@ -280,7 +280,7 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-portra-400",
-            name = "柯达 Portra 400",
+            name = "Kodak Portra 400",
             stockName = "Kodak Portra 400",
             recipe = FilmRecipe(
                 stockUid = "spk:kodak_portra_400",
@@ -294,7 +294,7 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-fuji-400h",
-            name = "富士 Pro 400H",
+            name = "Fuji Pro 400H",
             stockName = "Fujifilm Pro 400H",
             recipe = FilmRecipe(
                 stockUid = "spk:fujifilm_pro_400h",
@@ -308,7 +308,7 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-cinema-250d",
-            name = "宽幅 Vision3 250D",
+            name = "Wide Vision3 250D",
             stockName = "Vision3 250D",
             recipe = FilmRecipe(
                 stockUid = "fotu:vision250d",
@@ -322,7 +322,7 @@ class PresetRepository(context: Context) {
         ),
         CustomPreset(
             id = "starter-gr-bw",
-            name = "伊尔福 HP5+ 黑白",
+            name = "Ilford HP5+ B&W",
             stockName = "Ilford HP5 Plus 400",
             recipe = FilmRecipe(
                 stockUid = "spk:ilford_hp5_plus_400",

@@ -117,69 +117,69 @@ val TRED_CHANGELOG_RELEASES: List<ChangelogRelease> = listOf(
     ChangelogRelease(
         version = "v2.10.0",
         dateLabel = "2026.12",
-        headline = "特调 3D LUT · 苹果调色盘 · 4K60 HEVC · 120Hz 原生高刷",
-        badge = "最新版本",
+        headline = "Custom 3D LUT · Apple Palette · 4K60 HEVC · native 120Hz",
+        badge = "Latest Version",
         features = listOf(
             ChangelogFeatureItem(
                 id = "210_custom_lut",
-                tag = "127 款风格",
-                title = "第四色彩引擎「特调 LUT」置顶 & 一键原图直出",
-                summary = "新增 22 款 16-bit 33³ 光谱实测与特调 3D LUT（爱克发 Vista 100、富士 Natura 1600、FP-100C 等），全库达 127 款；新增零滤镜原图直出与常用胶卷位置记忆。",
-                howToUse = "点击右下角胶卷盒即可在顶部首位看到「特调 LUT」，顶部卡片可一键开启「普通拍摄 · 原图直出（无滤镜）」；每次选过的胶卷会自动记录在「常用」并记住上次浏览位置，重开软件直接定位到当前胶卷。",
+                tag = "127 Styles",
+                title = "Fourth color engine “Custom LUT” pinned & one-tap unfiltered original",
+                summary = "Adds 22 measured 16-bit 33³ spectral and custom 3D LUTs (Agfa Vista 100, Fuji Natura 1600, FP-100C and more) for 127 styles in total, plus a zero-filter original and remembered film-library position.",
+                howToUse = "Tap the film canister at the bottom right and “Custom LUT” is first at the top; the top card switches to “Plain Capture · Unfiltered Original (No Filter)” in one tap. Every film you pick is recorded under “Frequent” and the last scroll position is remembered, so reopening lands straight on your current film.",
                 icon = Icons.Default.AutoAwesome,
                 accent = Color(0xFFE8B84B)
             ),
             ChangelogFeatureItem(
                 id = "210_apple_palette",
-                tag = "摄影风格",
-                title = "1:1 苹果液态玻璃调色盘（独立专属界面）",
-                summary = "完整复刻 15 款摄影风格（5 底色 + 9 氛围 + 标准）、9×9 色调/颜色点阵与底部调色板浓度滑块，支持全画幅自适应与 120fps 丝滑转场。",
-                howToUse = "点击相机快捷栏「调色盘」无缝进入专属界面：左右滑动切换 15 款风格，拖动中间 9×9 点阵实时微调「色调（明暗层次）」与「颜色（饱和活力）」，滑动底部「调色板」滑块控制整体风格浓度，点左下角「×」丝滑返回。",
+                tag = "Photography Styles",
+                title = "1:1 Apple Liquid Glass Palette (dedicated screen)",
+                summary = "Fully recreates 15 photographic styles (5 base tones + 9 moods + standard), the 9×9 tone/color pad and the bottom palette intensity slider, with every aspect ratio supported and 120fps transitions.",
+                howToUse = "Tap “Palette” in the camera quick bar to enter its own screen: swipe left/right through 15 styles, drag the 9×9 pad to fine-tune “Tone (tonal range)” and “Color (vividness)” live, slide the bottom “Palette” slider to control overall intensity, and tap “×” at the bottom left to go back.",
                 icon = Icons.Default.Palette,
                 accent = Color(0xFFFDA4AF)
             ),
             ChangelogFeatureItem(
                 id = "210_tilt_shift",
-                tag = "光学微缩",
-                title = "线性光光学移轴（小人国微缩景观）",
-                summary = "模拟真实移轴镜头线性光圆形光圈虚化，支持水平 / 竖直 / 斜向三轴控制，上下焦外过渡自然通透。",
-                howToUse = "点击相机顶部「移轴」按钮开启，可选择「横 / 竖 / 斜」焦平面方向并实时调节清晰带位置、范围与虚化强度；点击「关」即可一键关闭并自动收起控制栏。",
+                tag = "Optical Miniature",
+                title = "Linear-light optical tilt-shift (miniature landscape)",
+                summary = "Simulates real tilt-shift linear-light circular aperture blur with horizontal / vertical / diagonal axes and natural, clear out-of-focus transitions.",
+                howToUse = "Tap “Tilt” at the top of the camera to enable it, choose the horizontal / vertical / diagonal focus-plane direction and adjust the sharp band position, range and blur strength live; tap “Off” to turn it off and collapse the controls.",
                 icon = Icons.Default.BlurOn,
                 accent = Color(0xFF7DD3FC)
             ),
             ChangelogFeatureItem(
                 id = "210_video_120hz",
-                tag = "4K60 & 高刷",
-                title = "真硬件 4K 60fps HEVC 高码率视频 & 全界面 120Hz 解锁",
-                summary = "重构硬件视频编码管线，默认启用 HEVC (H.265) 真 4K 60fps 硬件编码与最高/自定义码率（10–150 Mbps）；解除系统相机 60Hz 限制，全界面流畅 120Hz。",
-                howToUse = "底部模式拨盘滑至「视频」，点击顶部规格胶囊或在「设置 → 视频规格」选择 4K 60帧、编码格式（HEVC / H.264）与码率档位（支持 10–150 Mbps 自定义）；进入设置、胶卷库与相册现已全速 120Hz 丝滑滚动。",
+                tag = "4K60 & High Refresh",
+                title = "True hardware 4K 60fps HEVC high-bitrate video & 120Hz across the whole UI",
+                summary = "Hardware video encoding was rebuilt with HEVC (H.265) true 4K 60fps encoding by default and maximum or custom bitrates (10–150 Mbps); the system camera's 60Hz cap is lifted so the whole UI runs at 120Hz.",
+                howToUse = "Swipe the bottom mode dial to “Video” and pick 4K 60fps, codec (HEVC / H.264) and bitrate tier from the top spec capsule or “Settings → Video Specs” (custom 10–150 Mbps supported); Settings, the film library and the gallery now scroll at full 120Hz.",
                 icon = Icons.Default.Videocam,
                 accent = Color(0xFF86EFAC)
             ),
             ChangelogFeatureItem(
                 id = "210_quality_speed",
-                tag = "画质与提速",
-                title = "夜景纯净降噪、多核 4× 加速出图 & 复古/横屏重构",
-                summary = "低光智能硬件 MFNR 降噪大幅减少夜景杂色噪点；全流程多核并行与单次内存融合提速 3.5–4.5×；复古机身零压缩重构、照片/视频切换零拉伸。",
-                howToUse = "升级即生效：光线充足时自动保留原汁原味 12-bit RAW 胶片质感，暗光与夜景自动开启硬件多帧降噪；右上角切换「复古」拥有莱卡风独立机顶与压纹饰皮，横屏取景器视野大幅拓宽。",
+                tag = "Quality & Speed",
+                title = "Clean night noise reduction, multi-core 4× faster output & rebuilt retro / landscape modes",
+                summary = "Low-light hardware MFNR noise reduction cuts color noise in night shots dramatically; multi-core parallelism and single-pass memory fusion make the pipeline 3.5–4.5× faster; the retro body was rebuilt with zero compression and photo/video switching without stretching.",
+                howToUse = "Takes effect on update: in good light the original 12-bit RAW film texture is kept, and low light / night turns on hardware multi-frame noise reduction automatically; “Retro” at the top right brings the Leica-style top plate and textured leatherette, and landscape widens the viewfinder considerably.",
                 icon = Icons.Default.Speed,
                 accent = Color(0xFFF3C653)
             ),
             ChangelogFeatureItem(
                 id = "210_spectral_fix",
-                tag = "色彩与修复",
-                title = "纯正光谱色彩还原 & CineStill 800T 天空白球彻底修复",
-                summary = "彻底修复银盐彩卷误变黑白与 Display-P3 褪色，释放原生暗房染料显色；彻底根除 CineStill 800T 拍阴天天空偶发白色过曝大圆球。",
-                howToUse = "升级即生效：全部 25 款暗房胶片与 47 款银盐胶卷色彩饱和通透，CineStill 800T 在保留夜景真实物理红光晕的同时，白天/阴天天空高光过渡完全自然柔顺。",
+                tag = "Color & Fixes",
+                title = "True spectral color reproduction & CineStill 800T white-blob sky fixed for good",
+                summary = "Fixes color silver-halide films turning B&W and Display-P3 washout, restoring native darkroom dye color; and removes the occasional big overexposed white blob when CineStill 800T shoots an overcast sky.",
+                howToUse = "Takes effect on update: all 25 darkroom films and 47 silver-halide films look saturated and clear, and CineStill 800T keeps its real physical red halation at night while daytime / overcast sky highlights roll off naturally.",
                 icon = Icons.Default.Tune,
                 accent = Color(0xFFC4B5FD)
             ),
             ChangelogFeatureItem(
                 id = "210_exif_gps",
-                tag = "参数与位置",
-                title = "全引擎完整 EXIF 相机信息 & 可选照片地理位置",
-                summary = "全 4 大引擎与重冲/编辑成片均完整写入机型、焦段、光圈、快门与 ISO；新增隐私优先的「照片位置信息」独立开关。",
-                howToUse = "打开「设置 → 拍摄与构图 → 照片位置信息」（默认关闭）并授权定位后，拍摄的照片与视频即可在系统相册中正常显示拍摄地点与地图足迹，随时可一键关闭。",
+                tag = "Metadata & Location",
+                title = "Full EXIF camera info from every engine & optional photo location",
+                summary = "All 4 engines, plus re-developed and edited photos, write model, focal length, aperture, shutter and ISO; adds a privacy-first “Photo location” switch.",
+                howToUse = "After you turn on “Settings → Capture & Framing → Photo location” (off by default) and grant location permission, photos and videos show where they were shot — including map footprints — in the system gallery, and it can be turned off any time with one tap.",
                 icon = Icons.Default.LocationOn,
                 accent = Color(0xFF93C5FD)
             )
@@ -188,69 +188,69 @@ val TRED_CHANGELOG_RELEASES: List<ChangelogRelease> = listOf(
     ChangelogRelease(
         version = "v2.9.0",
         dateLabel = "2026.11",
-        headline = "专业取景操控 · 徕卡无级滚轮 · 批量暗房效率升级",
-        badge = "历史版本",
+        headline = "Pro viewfinder control · Leica stepless wheel · faster batch darkroom work",
+        badge = "Version History",
         features = listOf(
             ChangelogFeatureItem(
                 id = "290_aeaf",
-                tag = "取景操控",
-                title = "长按取景器 AE/AF 独立锁",
-                summary = "街拍与逆光人像二次构图时，测光与焦点稳如磐石不再乱跳。",
-                howToUse = "在取景画面任意主体上长按约 0.5 秒（伴随轻震反馈），出现金色双线锁定框与顶部「AE/AF LOCK」标识即完成锁定；再次点击顶部金色标识或轻点画面重新对焦即可解锁。",
+                tag = "Viewfinder Control",
+                title = "Long-press AE/AF lock in the viewfinder",
+                summary = "When recomposing street shots or backlit portraits, metering and focus stay rock steady instead of jumping around.",
+                howToUse = "Long-press about 0.5s on any subject in the frame (with a light haptic tick): a golden double-line lock frame and the top “AE/AF LOCK” badge appear and the lock is set; tap the golden badge or tap the frame to refocus and unlock.",
                 icon = Icons.Default.Lock,
                 accent = Color(0xFFE8B84B)
             ),
             ChangelogFeatureItem(
                 id = "290_split",
-                tag = "实时预览",
-                title = "60fps 半屏实时分屏对比（左原图 / 右胶片）",
-                summary = "挑胶卷或调色温时一键拉出实时对比线，直观感受胶片色彩与高光过渡。",
-                howToUse = "点击相机顶部右侧「分屏对比」图标（或在设置中开启），左右拖动画面中央的「◀ ▶」圆形滑杆即可实时对比；分屏线仅作用于取景器，绝不会烙印进视频或实况成片。",
+                tag = "Live Preview",
+                title = "60fps half-screen live split compare (original left / film right)",
+                summary = "Pull out a live compare line in one tap while picking a film or tuning white balance to feel the film color and highlight roll-off directly.",
+                howToUse = "Tap the “Split Compare” icon at the top right of the camera (or enable it in Settings) and drag the round “◀ ▶” handle in the centre of the frame to compare live; the split line only affects the viewfinder and is never burned into video or Live Photos.",
                 icon = Icons.Default.Compare,
                 accent = Color(0xFF7DD3FC)
             ),
             ChangelogFeatureItem(
                 id = "290_ruler",
-                tag = "焦段滚轮",
-                title = "极简焦段栏 & 徕卡风无级焦段滚轮",
-                summary = "精简冗余按钮告别拥挤，无级滚轮滑动防抖顺滑不卡顿，原生光学焦段金色高亮。",
-                howToUse = "点开底部「XXmm」焦段胶囊可一键点选全部焦段（金色圆点代表真物理光学镜头）；点击右侧金色刻度按钮或长按任意焦段进入无级滚轮，左滑拉近、右滑拉远，松手时自动磁吸至原生光学焦段。",
+                tag = "Focal Wheel",
+                title = "Minimal focal bar & Leica-style stepless focal wheel",
+                summary = "Redundant buttons removed so nothing is crowded, the stepless wheel is stabilised and buttery smooth, and native optical focal lengths are highlighted in gold.",
+                howToUse = "Open the “XXmm” focal capsule at the bottom to pick any focal length (a gold dot marks a true physical optical lens); tap the gold tick button on the right or long-press any focal length to enter the stepless wheel — slide left to zoom in, right to zoom out, and it snaps magnetically to native optical focal lengths when you let go.",
                 icon = Icons.Default.Straighten,
                 accent = Color(0xFFF3C653)
             ),
             ChangelogFeatureItem(
                 id = "290_batch",
-                tag = "相册效率",
-                title = "相册多选批量管理 & 1–9 张多图批量导入",
-                summary = "一次选多张旧图批量冲成同款胶卷，相册内支持批量换卷重冲、印样、导出与删除。",
-                howToUse = "进入相册点击右上角「导入」可一次勾选 1–9 张系统旧图自动排队冲洗；点击右上角「多选」或长按任意照片即可勾选多张，在底部操作栏一键「批量换卷」「印样(2-9张)」「批量导出」或「删除」。",
+                tag = "Gallery Efficiency",
+                title = "Multi-select batch management & 1–9 photo batch import",
+                summary = "Pick several old photos at once and develop them with the same film; the gallery supports batch re-develop, contact sheets, export and delete.",
+                howToUse = "In the gallery, tap “Import” at the top right to pick 1–9 old photos from the system gallery and queue them for developing; tap “Select” at the top right or long-press any photo to select several, then use “Change film”, “Contact sheet (2-9)”, “Export” or “Delete” in the bottom action bar.",
                 icon = Icons.Default.Checklist,
                 accent = Color(0xFF86EFAC)
             ),
             ChangelogFeatureItem(
                 id = "290_exif",
-                tag = "画廊白框",
-                title = "白框底部 EXIF 铭牌自定义摄影师署名",
-                summary = "自由填写个人署名并勾选显示项，自带实时微型铭牌预览，发朋友圈/小红书辨识度拉满。",
-                howToUse = "打开「设置 → 自动画廊白框 → 白框底部 EXIF 胶片铭牌」，在下方输入框填入自定义署名（留空默认 TRED），并自由点选是否印制「胶卷名 / 焦段 / 曝光参数 / 拍摄日期」。",
+                tag = "Gallery White Border",
+                title = "Custom photographer credit on the white-border bottom EXIF plate",
+                summary = "Enter your own credit and choose which fields to show, with a live mini plate preview — built to stand out when you share.",
+                howToUse = "Open “Settings → Auto Gallery White Border → White border bottom EXIF film plate”, enter your credit in the field below (defaults to TRED when empty), and choose whether to print the film name / focal length / exposure settings / shooting date.",
                 icon = Icons.Default.Badge,
                 accent = Color(0xFFFDA4AF)
             ),
             ChangelogFeatureItem(
                 id = "290_stability",
-                tag = "兼容修复",
-                title = "全品牌长焦、实况兼容加固与核心闪退彻底修复",
-                summary = "彻底修复删空相册报错闪退、九宫格构图线等全部开关永久记忆、强化 vivo/iQOO & 荣耀实况双协议。",
-                howToUse = "升级即生效：所有已开启的构图线、直方图、水平仪、画幅与白框在彻底关闭软件后重启均自动保留；OPPO 实况原版完好不变，同时为 vivo/iQOO 与荣耀补充 V1+V2 双协议与 1s–6s 精确时长写入。",
+                tag = "Compatibility Fixes",
+                title = "Telephoto and Live Photo compatibility reinforced across brands, core crashes fixed for good",
+                summary = "Fixes the crash when the gallery is emptied, all switches such as the composition grid are now remembered permanently, and vivo/iQOO & Honor Live Photo dual protocols are strengthened.",
+                howToUse = "Takes effect on update: every enabled grid, histogram, level, aspect ratio and white border is restored after fully closing the app; the original OPPO Live Photo path is untouched, while vivo/iQOO and Honor gain V1+V2 dual protocols with exact 1s–6s durations.",
                 icon = Icons.Default.Shield,
                 accent = Color(0xFFC4B5FD)
             ),
             ChangelogFeatureItem(
                 id = "290_changelog",
-                tag = "版本中心",
-                title = "交互式版本更新日志 & 全新同步上手教程",
-                summary = "每次升级自动展示新版本核心亮点，点开每条卡片即可查看手把手操作方法。",
-                howToUse = "后续每一次大/小版本更新都会持续归档在此页面，你随时可以在「设置 → 版本更新日志」或「上手教程」顶部回看历代版本更新内容。",
+                tag = "Release Center",
+                title = "Interactive changelog & a new matching guide",
+                summary = "Each update automatically shows what's new, and tapping any card gives you step-by-step instructions.",
+                howToUse = "Every future major and minor release keeps being archived here; you can revisit past releases any time from “Settings → Changelog” or the top of the Guide screen.",
                 icon = Icons.Default.NewReleases,
                 accent = Color(0xFFE8B84B)
             )
@@ -259,60 +259,60 @@ val TRED_CHANGELOG_RELEASES: List<ChangelogRelease> = listOf(
     ChangelogRelease(
         version = "v2.8.0",
         dateLabel = "2026.11",
-        headline = "像素级聚光灯引导 · 暗房印样 · 配方口令分享",
-        badge = "历史版本",
+        headline = "Pixel-accurate spotlight tour · darkroom contact sheets · recipe code sharing",
+        badge = "Version History",
         features = listOf(
             ChangelogFeatureItem(
                 id = "280_spotlight",
-                tag = "新手引导",
-                title = "像素级光学聚光灯 6 步交互演示",
-                summary = "实时测量真机每个按键的精确屏幕坐标，0 偏移高亮演示核心手势与模式拨盘。",
-                howToUse = "首次打开自动播放，随时可在「设置 → 重新播放新手引导动画」或「上手教程」顶部一键重播。",
+                tag = "Onboarding",
+                title = "6-step pixel-accurate spotlight demo",
+                summary = "Measures the exact screen coordinates of every button on the real device to highlight the core gestures and mode dial with zero offset.",
+                howToUse = "Plays automatically on first launch, and can be replayed any time from “Settings → Replay the onboarding tour” or the top of the Guide screen.",
                 icon = Icons.Default.AutoAwesome,
                 accent = Color(0xFFE8B84B)
             ),
             ChangelogFeatureItem(
                 id = "280_import_contact",
-                tag = "暗房印样",
-                title = "系统相册导入冲洗 & 35mm 暗房接触印样",
-                summary = "把手机旧图导入 TRED 重冲 104 款胶卷，还能将 2–9 张成片拼成带齿孔的 35mm 接触印样页。",
-                howToUse = "在相册右上角点「导入」导入旧照；勾选 2–9 张成片后点「印样」自动生成 2400px 银盐接触印样页并同步至系统相册。",
+                tag = "Contact Sheet",
+                title = "Import from the system gallery & 35mm darkroom contact sheets",
+                summary = "Import old phone photos into TRED and re-develop them with 104 films, and combine 2–9 finished photos into a 35mm contact sheet page with sprocket holes.",
+                howToUse = "Tap “Import” at the top right of the gallery to bring in old photos; select 2–9 finished photos and tap “Contact sheet” to build a 2400px silver-halide contact sheet page and sync it to the system gallery.",
                 icon = Icons.Default.GridView,
                 accent = Color(0xFF93C5FD)
             ),
             ChangelogFeatureItem(
                 id = "280_fav_timer_level",
-                tag = "拍摄工具",
-                title = "胶卷收藏置顶、定时自拍 & 电子水平仪",
-                summary = "常用胶卷一键星标置顶，支持 3s/5s/10s 机械滴答倒计时自拍与 ±0.85° 金色水平仪。",
-                howToUse = "在胶卷库点卡片星标收藏；在「设置 → 拍摄与构图」中开启电子水平仪或选择定时自拍秒数，倒计时时轻点画面中央可随时取消。",
+                tag = "Shooting Tools",
+                title = "Favorite films pinned on top, self-timer & electronic level",
+                summary = "Star your usual films to keep them on top, with a mechanical-ticking 3s/5s/10s self-timer and a ±0.85° golden level.",
+                howToUse = "Tap the star on a card in the film library to favorite it; turn on the electronic level or pick the self-timer delay in “Settings → Capture & Framing”, and tap the centre of the frame to cancel the countdown at any time.",
                 icon = Icons.Default.Timer,
                 accent = Color(0xFF86EFAC)
             ),
             ChangelogFeatureItem(
                 id = "280_recipe_share",
-                tag = "配方分享",
-                title = "TRED1 胶片配方口令 & 4:5 暗房配方海报卡片",
-                summary = "把你的独门色温、颗粒、光晕与相纸配方一键生成口令或高颜值海报卡发给好友复刻。",
-                howToUse = "点开底部「配方」图标，即可一键「复制配方口令」「导出配方海报」或粘贴好友的 TRED1 口令立即应用同款色调。",
+                tag = "Recipe Sharing",
+                title = "TRED1 film recipe codes & 4:5 darkroom recipe poster cards",
+                summary = "Turn your personal white balance, grain, halation and paper recipe into a code or a handsome poster card for friends to recreate.",
+                howToUse = "Tap the “Recipe” icon at the bottom to “Copy recipe code”, “Export recipe poster”, or paste a friend's TRED1 code to apply the same look instantly.",
                 icon = Icons.Default.QrCode2,
                 accent = Color(0xFFFDA4AF)
             ),
             ChangelogFeatureItem(
                 id = "280_whiteborder_exif",
-                tag = "画廊白框",
-                title = "画廊白框可选底部 EXIF 胶片铭牌",
-                summary = "按 4:3 / 3:2 / 1:1 / XPan 自动适配画廊留白，底部以极细等宽字体印制胶卷与拍摄参数。",
-                howToUse = "在「设置 → 边框与辅助」中开启「自动画廊白框」与「白框底部 EXIF 胶片铭牌」即可自动印制。",
+                tag = "Gallery White Border",
+                title = "Optional bottom EXIF film plate on the gallery white border",
+                summary = "Adapts the gallery margin automatically for 4:3 / 3:2 / 1:1 / XPan, printing the film and shooting settings at the bottom in a very fine monospaced face.",
+                howToUse = "Enable “Auto Gallery White Border” and “White border bottom EXIF film plate” in “Settings → Borders & Tools” to print it automatically.",
                 icon = Icons.Default.PhotoLibrary,
                 accent = Color(0xFFE5E5EA)
             ),
             ChangelogFeatureItem(
                 id = "280_legacy_compat",
-                tag = "老机兼容",
-                title = "Android 8–11 / MIUI 顶栏与老旧 GPU 零回退兼容",
-                summary = "修复老系统 SurfaceView 穿透擦除顶栏问题，老旧 Mali GPU / 低内存机型也能流畅跑 800T。",
-                howToUse = "内置底层自动探测：新旗舰机型保持 100% 原生 Vulkan 物理色彩管线，低内存或老旧驱动自动无缝切换银盐 CPU 等效配方兜底。",
+                tag = "Legacy Device Support",
+                title = "Fallback-free support for Android 8–11 / MIUI top bars and old GPUs",
+                summary = "Fixes SurfaceView punching through and erasing the top bar on older systems, so even old Mali GPUs and low-memory devices run 800T smoothly.",
+                howToUse = "Native auto-probing is built in: new flagships keep the 100% native Vulkan physical color pipeline, while low memory or old drivers switch seamlessly to an equivalent silver-halide CPU recipe as a fallback.",
                 icon = Icons.Default.Camera,
                 accent = Color(0xFFC4B5FD)
             )
@@ -324,7 +324,7 @@ val TRED_CHANGELOG_RELEASES: List<ChangelogRelease> = listOf(
  * Editorial Darkroom Interactive Changelog Screen:
  * - Animated 35mm film-perforation hero banner
  * - Spring version timeline selector (v2.9.0 / v2.8.0 / future releases)
- * - Expandable interactive feature cards with step-by-step "操作指引"
+ * - Expandable interactive feature cards with step-by-step "How It Works"
  */
 @Composable
 fun ChangelogScreen(
@@ -353,11 +353,11 @@ fun ChangelogScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
             Column(modifier = Modifier.weight(1f)) {
-                Text("版本更新日志", color = Color(0xFFF5F5F7), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("每一代 TRED 的新功能与交互指南", color = Color(0xFF7D7D87), fontSize = 11.sp)
+                Text("Changelog", color = Color(0xFFF5F5F7), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("New features and interaction guide for every TRED generation", color = Color(0xFF7D7D87), fontSize = 11.sp)
             }
             if (onOpenGuide != null) {
                 Row(
@@ -375,7 +375,7 @@ fun ChangelogScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(Icons.Default.MenuBook, contentDescription = null, tint = Color(0xFFE8B84B), modifier = Modifier.size(13.dp))
-                    Text("上手教程", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                    Text("Guide", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -474,7 +474,7 @@ fun ChangelogScreen(
                 ReleaseFilmHeroCard(release = release)
 
                 Text(
-                    text = "点击任意卡片展开操作方法（共 ${release.features.size} 项更新）",
+                    text = "Tap any card to expand the instructions (${release.features.size} updates in total)",
                     color = Color(0xFF7D7D88),
                     fontSize = 11.sp,
                     modifier = Modifier.padding(start = 4.dp, top = 2.dp)
@@ -508,10 +508,10 @@ fun ChangelogScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("想看更详细的使用方法？", color = Color(0xFFF2F2F5), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text("前往完整「上手教程」查看全部拍照与暗房技巧", color = Color(0xFF8A8A94), fontSize = 11.sp)
+                            Text("Want more detailed instructions?", color = Color(0xFFF2F2F5), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Open the full Guide for every capture and darkroom tip", color = Color(0xFF8A8A94), fontSize = 11.sp)
                         }
-                        Text("去教程 →", color = Color(0xFFE8B84B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Open Guide →", color = Color(0xFFE8B84B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -683,7 +683,7 @@ private fun InteractiveChangelogCard(
 
             Icon(
                 imageVector = Icons.Default.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
+                contentDescription = if (expanded) "Collapse" else "Expand",
                 tint = Color(0xFF888892),
                 modifier = Modifier
                     .size(19.dp)
@@ -726,7 +726,7 @@ private fun InteractiveChangelogCard(
                             .background(item.accent)
                     )
                     Text(
-                        text = "怎么用",
+                        text = "How to use",
                         color = item.accent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -794,7 +794,7 @@ fun WhatsNewModalDialog(
                         )
                     }
                     Text(
-                        text = "新版本更新亮点",
+                        text = "What's new",
                         color = Color(0xFFF5F5F7),
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
@@ -808,7 +808,7 @@ fun WhatsNewModalDialog(
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color(0xFFB4B4BC), modifier = Modifier.size(15.dp))
+                    Icon(Icons.Default.Close, contentDescription = "Off", tint = Color(0xFFB4B4BC), modifier = Modifier.size(15.dp))
                 }
             }
 
@@ -871,7 +871,7 @@ fun WhatsNewModalDialog(
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("完整日志与玩法", color = Color(0xFFE8E8EE), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                    Text("Full log & tips", color = Color(0xFFE8E8EE), fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
                 }
                 Box(
                     modifier = Modifier
@@ -885,7 +885,7 @@ fun WhatsNewModalDialog(
                         .padding(vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("立即体验", color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                    Text("Get Started", color = Color.Black, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }

@@ -124,13 +124,13 @@ fun RecipeSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "暗房配方 · ${stock?.name ?: "未选胶片"}",
+                        text = "Darkroom Recipe · ${stock?.name ?: "No Film Selected"}",
                         color = CamColors.PaperIvory,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "引擎：${stock?.engine?.displayName ?: "-"}",
+                        text = "Engine: ${stock?.engine?.displayName ?: "-"}",
                         color = CamColors.SilverMuted,
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
@@ -148,7 +148,7 @@ fun RecipeSheet(
                     ) {
                         Icon(Icons.Default.BookmarkAdd, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("存为预设", color = CamColors.KodakAmber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Save as Preset", color = CamColors.KodakAmber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -165,7 +165,7 @@ fun RecipeSheet(
                         onValueChange = { presetNameInput = it },
                         modifier = Modifier.weight(1f),
                         singleLine = true,
-                        placeholder = { Text("输入预设名称（如：落日人像）", fontSize = 12.sp) },
+                        placeholder = { Text("Enter a preset name (e.g. Sunset Portrait)", fontSize = 12.sp) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = CamColors.KodakAmber,
                             unfocusedBorderColor = CamColors.ChassisBorder,
@@ -185,7 +185,7 @@ fun RecipeSheet(
                             }
                             .padding(horizontal = 14.dp, vertical = 14.dp)
                     ) {
-                        Text("保存", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Save", color = Color.Black, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -203,10 +203,10 @@ fun RecipeSheet(
                         .background(CamColors.ChassisMetal)
                         .border(0.7.dp, CamColors.ChassisBorder, RoundedCornerShape(9.dp))
                         .clickable {
-                            val snippet = RecipeShareCodec.buildShareSnippet(recipe, stock?.name ?: "TRED 胶片")
+                            val snippet = RecipeShareCodec.buildShareSnippet(recipe, stock?.name ?: "TRED Film")
                             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("TRED 配方口令", snippet))
-                            Toast.makeText(context, "配方口令已复制，可发给好友或小红书", Toast.LENGTH_SHORT).show()
+                            cm.setPrimaryClip(ClipData.newPlainText("TRED Recipe Code", snippet))
+                            Toast.makeText(context, "Recipe code copied — send it to friends", Toast.LENGTH_SHORT).show()
                         }
                         .padding(horizontal = 8.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -214,7 +214,7 @@ fun RecipeSheet(
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("复制口令", color = CamColors.PaperIvory, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text("Copy Code", color = CamColors.PaperIvory, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
 
                 Row(
@@ -241,12 +241,12 @@ fun RecipeSheet(
                                     val intent = Intent(Intent.ACTION_SEND).apply {
                                         type = "image/jpeg"
                                         putExtra(Intent.EXTRA_STREAM, uri)
-                                        putExtra(Intent.EXTRA_TEXT, RecipeShareCodec.buildShareSnippet(recipe, stock?.name ?: "TRED 胶片"))
+                                        putExtra(Intent.EXTRA_TEXT, RecipeShareCodec.buildShareSnippet(recipe, stock?.name ?: "TRED Film"))
                                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                     }
-                                    context.startActivity(Intent.createChooser(intent, "分享 TRED 胶片配方卡"))
+                                    context.startActivity(Intent.createChooser(intent, "Share TRED Film Recipe Card"))
                                 } else {
-                                    Toast.makeText(context, "配方卡片生成失败", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Failed to build the recipe card", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
@@ -256,7 +256,7 @@ fun RecipeSheet(
                 ) {
                     Icon(Icons.Default.Share, contentDescription = null, tint = Color(0xFFD8D6CE), modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("分享配方卡", color = CamColors.PaperIvory, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                    Text("Share Recipe Card", color = CamColors.PaperIvory, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                 }
 
                 if (onImportRecipeCode != null) {
@@ -279,7 +279,7 @@ fun RecipeSheet(
                     ) {
                         Icon(Icons.Default.ContentPasteGo, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("口令导入", color = CamColors.KodakAmber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Import Code", color = CamColors.KodakAmber, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -287,7 +287,7 @@ fun RecipeSheet(
             // Custom Presets quick list
             if (customPresets.isNotEmpty() && onApplyPreset != null) {
                 Spacer(Modifier.height(12.dp))
-                SectionTitle("已保存的自定义胶片预设 (${customPresets.size})")
+                SectionTitle("Saved custom film presets (${customPresets.size})")
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -312,7 +312,7 @@ fun RecipeSheet(
                                 Spacer(Modifier.width(6.dp))
                                 Icon(
                                     imageVector = Icons.Default.Close,
-                                    contentDescription = "删除预设",
+                                    contentDescription = "Delete Preset",
                                     tint = CamColors.SilverMuted,
                                     modifier = Modifier
                                         .size(16.dp)
@@ -345,10 +345,10 @@ fun RecipeSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("高光保护与宽容度", color = CamColors.PaperIvory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Highlight Protect & Dynamic Range", color = CamColors.PaperIvory, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            text = if (recipe.smartExposureEnabled) "高反差光线下自动兼顾亮部与暗部细节"
-                            else "已关闭：保留胶片原本的高反差影调",
+                            text = if (recipe.smartExposureEnabled) "Balances highlight and shadow detail automatically in high-contrast light"
+                            else "Off: keeps the film's own high-contrast look",
                             color = CamColors.SilverMuted,
                             fontSize = 10.5.sp
                         )
@@ -367,7 +367,7 @@ fun RecipeSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         DynamicRangeLevel.entries.forEach { lvl ->
                             ChipItem(
-                                text = "宽容度 · ${lvl.label}",
+                                text = "Dynamic range · ${lvl.label}",
                                 selected = recipe.dynamicRangeLevel == lvl,
                                 accent = CamColors.FujiGreen,
                                 onClick = { onUpdateRecipe({ it.copy(dynamicRangeLevel = lvl) }, false) }
@@ -382,16 +382,16 @@ fun RecipeSheet(
             // Output Paper / Optical Finish with plain-Chinese explanation
             SectionTitle(
                 if (stock?.engine?.isDirectDigital == true) {
-                    "成片质感 / 镜片风格 (${papers.size})"
+                    "Output Texture / Lens Style (${papers.size})"
                 } else {
-                    "成片相纸 (${papers.size})"
+                    "Photo Paper (${papers.size})"
                 }
             )
             Text(
                 text = if (stock?.engine?.isDirectDigital == true) {
-                    "控制照片的表面光感，如自然通透、黑柔光晕、微反差或柔暖纸感。"
+                    "Controls the surface feel of the photo: natural clarity, black-mist glow, micro-contrast or soft warm paper."
                 } else {
-                    "相当于传统暗房扩印所用的相纸，不同相纸会改变成片的反差、暗部色偏与纸基冷暖。"
+                    "Like the paper used in a traditional darkroom enlarger — each paper changes contrast, shadow cast and paper-base warmth."
                 },
                 color = CamColors.SilverMuted,
                 fontSize = 10.5.sp,
@@ -415,7 +415,7 @@ fun RecipeSheet(
 
             Spacer(Modifier.height(14.dp))
 
-            SectionTitle("画面比例")
+            SectionTitle("Aspect Ratio")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -434,7 +434,7 @@ fun RecipeSheet(
 
             Spacer(Modifier.height(14.dp))
 
-            SectionTitle("底片格式")
+            SectionTitle("Negative Format")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CapturePipelineMode.entries.forEach { mode ->
                     ChipItem(
@@ -449,42 +449,42 @@ fun RecipeSheet(
             Spacer(Modifier.height(14.dp))
 
             RecipeSlider(
-                label = "胶片强度",
+                label = "Film Strength",
                 valueText = "${(recipe.filmStrength * 100).roundToInt()}%",
                 value = recipe.filmStrength,
                 range = 0f..1f,
                 onChange = { v -> onUpdateRecipe({ it.copy(filmStrength = v) }, false) }
             )
             RecipeSlider(
-                label = "暗房曝光 (EV)",
+                label = "Darkroom Exposure (EV)",
                 valueText = "%+.1f EV".format(recipe.exposureEv),
                 value = recipe.exposureEv,
                 range = -2f..2f,
                 onChange = { v -> onUpdateRecipe({ it.copy(exposureEv = v) }, true) }
             )
             RecipeSlider(
-                label = "色温白平衡 (冷 ↔ 暖)",
+                label = "White Balance (cool ↔ warm)",
                 valueText = "${recipe.approxKelvin()}K",
                 value = recipe.warmth,
                 range = -1f..1f,
                 onChange = { v -> onUpdateRecipe({ it.copy(warmth = v) }, false) }
             )
             RecipeSlider(
-                label = "色彩偏移 (绿 ↔ 品红)",
+                label = "Color Shift (green ↔ magenta)",
                 valueText = "%+.2f".format(recipe.tint),
                 value = recipe.tint,
                 range = -1f..1f,
                 onChange = { v -> onUpdateRecipe({ it.copy(tint = v) }, false) }
             )
             RecipeSlider(
-                label = "银盐颗粒",
+                label = "Silver Grain",
                 valueText = "${(recipe.grainAmount * 100).roundToInt()}%",
                 value = recipe.grainAmount,
                 range = 0f..1f,
                 onChange = { v -> onUpdateRecipe({ it.copy(grainAmount = v) }, false) }
             )
             RecipeSlider(
-                label = "胶片光晕 (Halation)",
+                label = "Film Halation (Halation)",
                 valueText = "${(recipe.halationAmount * 100).roundToInt()}%",
                 value = recipe.halationAmount,
                 range = 0f..1f,
@@ -507,8 +507,8 @@ fun RecipeSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("自动画廊白框", color = CamColors.PaperIvory, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                        Text("按当前画面比例自动留出纯白画框", color = CamColors.SilverMuted, fontSize = 11.sp)
+                        Text("Auto Gallery White Border", color = CamColors.PaperIvory, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Automatically adds a pure white border for the current aspect ratio", color = CamColors.SilverMuted, fontSize = 11.sp)
                     }
                     Switch(
                         checked = recipe.whiteBorderEnabled,
@@ -535,8 +535,8 @@ fun RecipeSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("白框底部 EXIF 胶片铭牌", color = CamColors.PaperIvory, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
-                            Text("底部居中印制 TRED · 胶卷名与焦段/快门/ISO", color = CamColors.SilverMuted, fontSize = 10.5.sp)
+                            Text("White border bottom EXIF film plate", color = CamColors.PaperIvory, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+                            Text("Prints TRED · film name with focal length / shutter / ISO centred at the bottom", color = CamColors.SilverMuted, fontSize = 10.5.sp)
                         }
                         Switch(
                             checked = recipe.whiteBorderExifEnabled,
@@ -554,7 +554,7 @@ fun RecipeSheet(
 
             Spacer(Modifier.height(12.dp))
 
-            SectionTitle("胶片黑边样式 · 1:1 复原 (${recipe.activeRebateStyle.label})")
+            SectionTitle("Film border style · 1:1 recreation (${recipe.activeRebateStyle.label})")
             Text(
                 text = recipe.activeRebateStyle.desc,
                 color = CamColors.SilverMuted,
@@ -591,7 +591,7 @@ fun RecipeSheet(
 
             Spacer(Modifier.height(12.dp))
 
-            SectionTitle("石英日期水印")
+            SectionTitle("Quartz Date Stamp")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DateStampStyle.entries.forEach { ds ->
                     ChipItem(
@@ -610,12 +610,12 @@ fun RecipeSheet(
             onDismissRequest = { showImportDialog = false },
             containerColor = Color(0xFF141418),
             title = {
-                Text("粘贴 TRED 配方口令", color = CamColors.PaperIvory, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text("Paste TRED Recipe Code", color = CamColors.PaperIvory, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "直接粘贴包含 TRED1: 字符的完整分享文案即可自动识别（无需手动裁剪前后文字）。",
+                        text = "Paste the whole shared text containing TRED1: and it is detected automatically (no need to trim the surrounding text).",
                         color = CamColors.SilverMuted,
                         fontSize = 11.5.sp
                     )
@@ -628,7 +628,7 @@ fun RecipeSheet(
                         modifier = Modifier.fillMaxWidth(),
                         minLines = 3,
                         maxLines = 5,
-                        placeholder = { Text("粘贴 TRED1:... 配方口令", fontSize = 12.sp) },
+                        placeholder = { Text("Paste TRED1:... recipe code", fontSize = 12.sp) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = CamColors.KodakAmber,
                             unfocusedBorderColor = CamColors.ChassisBorder,
@@ -649,16 +649,16 @@ fun RecipeSheet(
                             showImportDialog = false
                             onDismiss()
                         } else {
-                            importError = "未检测到有效的 TRED1 配方口令，请检查复制是否完整"
+                            importError = "No valid TRED1 recipe code found — check that the copy was complete"
                         }
                     }
                 ) {
-                    Text("一键应用", color = CamColors.KodakAmber, fontWeight = FontWeight.Bold)
+                    Text("Apply", color = CamColors.KodakAmber, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) {
-                    Text("取消", color = CamColors.SilverMuted)
+                    Text("Cancel", color = CamColors.SilverMuted)
                 }
             }
         )
@@ -755,21 +755,21 @@ private fun RecipeApplePaletteSection(
                 )
                 Column {
                     Text(
-                        text = "苹果摄影风格调色盘",
+                        text = "Apple Photographic Style Palette",
                         color = CamColors.PaperIvory,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                     val summary = if (recipe.isApplePaletteActive) {
-                        "${recipe.appleStylePreset.label} · 色调 ${(recipe.appleTone * 100).roundToInt()} · 颜色 ${(recipe.appleColor * 100).roundToInt()} · 调色板 ${(recipe.applePalette * 100).roundToInt()}"
+                        "${recipe.appleStylePreset.label} · Tone ${(recipe.appleTone * 100).roundToInt()} · Color ${(recipe.appleColor * 100).roundToInt()} · Palette ${(recipe.applePalette * 100).roundToInt()}"
                     } else {
-                        "未启用 · 点此展开 2D 调色盘无损微调"
+                        "Off · tap to open the lossless 2D palette fine-tuning"
                     }
                     Text(text = summary, color = CamColors.SilverMuted, fontSize = 10.5.sp)
                 }
             }
             Text(
-                text = if (expanded) "收起" else "展开",
+                text = if (expanded) "Collapse" else "Expand",
                 color = if (recipe.isApplePaletteActive) Color(0xFFFFD60A) else CamColors.SilverMuted,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold

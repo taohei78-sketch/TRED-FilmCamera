@@ -83,7 +83,7 @@ public class SpektraLabEngine implements AutoCloseable {
         } catch (Throwable e) {
             tried.append("loadLibrary=").append(brief(e));
         }
-        nativeLoadError = "引擎库没有加载成功（libspektrafilm_engine.so）。" + tried;
+        nativeLoadError = "The engine library failed to load (libspektrafilm_engine.so)." + tried;
         throw new RuntimeException(nativeLoadError);
     }
 
@@ -758,8 +758,8 @@ public class SpektraLabEngine implements AutoCloseable {
     // result: the engine's own pipeline knows nothing about it.
     //
     // Five parameters, Lightroom's names and ranges:
-    //   style   0 = Diffusion (漫射), 1 = Bloom (光华), 2 = Halation (光晕),
-    //           3 = Motion (动感), 4 = Streak (拖影). Lightroom's UI order is
+    //   style   0 = Diffusion, 1 = Bloom, 2 = Halation,
+    //           3 = Motion, 4 = Streak. Lightroom's UI order is
     //           Bloom, Diffusion, Halation, Motion -- `glowStyleNames()` follows
     //           the enum, and the panel maps the other way.
     //   amount  0..1   (UI 0..100)   how much of the glow is mixed in
@@ -790,7 +790,7 @@ public class SpektraLabEngine implements AutoCloseable {
     /**
      * Writes an ARGB_8888 bitmap as a JPEG through the export writer.
      *
-     * <p>This exists for the one picture the app did not render: 原图. It goes
+     * <p>This exists for the one picture the app did not render: the original. It goes
      * through the same encoder a print does -- 4:4:4 chroma, sRGB ICC, Exif --
      * and picks up the glow pass on the way in, so "export the original" is the
      * file the canvas was showing. Eight bits in, eight bits out: nothing here
@@ -822,7 +822,7 @@ public class SpektraLabEngine implements AutoCloseable {
      * {@code autoLevel} is the old behaviour: put this frame's median on sRGB
      * mid-grey and lift the encoded shadows. False shows the decode as
      * measured -- which is what Lightroom's canvas does, and what the label
-     * "RAW 原始数据（未调色）" promises.
+     * "RAW raw data (ungraded)" promises.
      */
     public static void setSourceDisplayEv(double ev, boolean autoLevel) {
         try { nativeSetSourceDisplayEv(ev, autoLevel); } catch (Throwable ignored) { }

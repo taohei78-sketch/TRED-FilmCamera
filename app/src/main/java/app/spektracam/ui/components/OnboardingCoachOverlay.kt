@@ -154,9 +154,9 @@ private val COACH_STEPS = listOf(
     CoachStepSpec(
         target = OnboardingTarget.FILM_CATALOG,
         code = "01 · FILM ARCHIVE",
-        title = "104 款双光谱胶片与直出库",
-        body = "点按右下角胶卷盒即可切换风格，涵盖数码直出、暗房胶片与银盐胶卷；支持点亮星标收藏，常用卷自动置顶。",
-        chips = listOf("CineStill 800T", "富士 NC / C200", "★ 星标置顶"),
+        title = "104 dual-spectral films and direct styles",
+        body = "Tap the film canister at the bottom right to switch style across Digital Direct, Darkroom Film and Silver-Halide Film; star to favorite and your usual films float to the top.",
+        chips = listOf("CineStill 800T", "Fuji NC / C200", "Pinned with a star"),
         padHorizontalDp = 10f,
         padVerticalDp = 8f,
         cornerRadiusDp = 18f
@@ -164,9 +164,9 @@ private val COACH_STEPS = listOf(
     CoachStepSpec(
         target = OnboardingTarget.VIEWFINDER,
         code = "02 · OPTICAL VIEWFINDER",
-        title = "指尖对焦 · 上下滑控光 · 捏合变焦",
-        body = "轻点画面任意位置精准对焦，单指上下滑动即可丝滑调节明暗曝光；开启「电子水平仪」与「实时直方图」构图更稳。",
-        chips = listOf("点按对焦", "上下滑调 EV", "双指捏合"),
+        title = "Tap to focus · swipe to control light · pinch to zoom",
+        body = "Tap anywhere in the frame to focus precisely, swipe up or down with one finger to adjust exposure smoothly; turn on the Electronic Level and Live Histogram to compose more steadily.",
+        chips = listOf("Tap to focus", "Swipe for EV", "Pinch with two fingers"),
         padHorizontalDp = 2f,
         padVerticalDp = 2f,
         cornerRadiusDp = 24f,
@@ -175,9 +175,9 @@ private val COACH_STEPS = listOf(
     CoachStepSpec(
         target = OnboardingTarget.QUICK_BAR,
         code = "03 · QUICK OPTICS",
-        title = "0ms 色温 · 焦段取景框 · 高光保护 A",
-        body = "色温滑尺即时调校冷暖与绿品色调；点开焦段可启用旁轴亮线框（24–85mm）；「A」高光保护自动兼顾天空与暗部。",
-        chips = listOf("2500K–8500K", "旁轴亮线框", "防过曝 A"),
+        title = "0ms white balance · focal frameline · Highlight Protect A",
+        body = "The white balance scale adjusts warmth and green/magenta tint instantly; open the focal bar to enable the rangefinder frameline (24–85mm); “A” Highlight Protect balances sky and shadows automatically.",
+        chips = listOf("2500K–8500K", "Rangefinder Frameline", "Anti-clip A"),
         padHorizontalDp = 10f,
         padVerticalDp = 8f,
         cornerRadiusDp = 22f
@@ -185,9 +185,9 @@ private val COACH_STEPS = listOf(
     CoachStepSpec(
         target = OnboardingTarget.MODE_DIAL,
         code = "04 · SHUTTER MODES",
-        title = "左右滑动切换 视频 · 照片 · 实况",
-        body = "左右轻滑或点击拨盘即时切换：实况模式支持 1s–6s 弹簧滑尺自由定长，兼容主流品牌系统相册直接播放动态实况。",
-        chips = listOf("1s–6s 实况", "4K 滤镜视频", "音量键快门"),
+        title = "Swipe to switch Video · Photo · Live",
+        body = "Swipe or tap the dial to switch instantly: Live mode has a 1s–6s spring scale for any duration, and Live Photos play directly in mainstream brands' galleries.",
+        chips = listOf("1s–6s Live", "4K Filtered Video", "Volume-Key Shutter"),
         padHorizontalDp = 12f,
         padVerticalDp = 6f,
         cornerRadiusDp = 18f
@@ -195,9 +195,9 @@ private val COACH_STEPS = listOf(
     CoachStepSpec(
         target = OnboardingTarget.TOP_UTILITY,
         code = "05 · BODY & DARKROOM",
-        title = "双重曝光 · 极简/复古机身 · 专业设置",
-        body = "左上角双圆开启双重曝光；右上角无黑屏切换 3D 复古胶卷机身；点「···」可设定时自拍、水平仪、13 款黑边与白框铭牌。",
-        chips = listOf("双重曝光", "3D 复古机身", "定时 / 水平仪"),
+        title = "Double exposure · Minimal/Retro body · professional settings",
+        body = "The double circle at the top left turns on double exposure; the top right switches to the 3D retro body with no black screen; “···” sets the self-timer, level, 13 film borders and the white-border plate.",
+        chips = listOf("Double Exposure", "3D Retro Body", "Timer / Level"),
         padHorizontalDp = 6f,
         padVerticalDp = 4f,
         cornerRadiusDp = 18f
@@ -205,9 +205,9 @@ private val COACH_STEPS = listOf(
     CoachStepSpec(
         target = OnboardingTarget.GALLERY_ROLL,
         code = "06 · DARKROOM ROLL",
-        title = "暗房相册：导入 · 换卷 · 修图 · 印样",
-        body = "左下角进入胶卷相册，支持导入手机旧图一键冲胶片、无损换卷重冲、120fps GPU 实时修图，还能多选生成 35mm 暗房印样。",
-        chips = listOf("旧图导入冲洗", "120fps 修图", "35mm 印样"),
+        title = "Darkroom gallery: import · change film · edit · contact sheet",
+        body = "The film roll at the bottom left opens the gallery: import old photos for one-tap developing, re-develop with another film losslessly, edit at 120fps on the GPU, and multi-select to build 35mm darkroom contact sheets.",
+        chips = listOf("Import & Develop", "120fps Editing", "35mm Sheet"),
         padHorizontalDp = 10f,
         padVerticalDp = 10f,
         cornerRadiusDp = 16f
@@ -523,7 +523,7 @@ fun OnboardingCoachOverlay(
             }
         }
 
-        // 2) Top Minimalist Floating Bar (TRED Guide badge + Step counter + 跳过)
+        // 2) Top Minimalist Floating Bar (TRED Guide badge + Step counter + Skip)
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -549,7 +549,7 @@ fun OnboardingCoachOverlay(
                         .background(Color(0xFFE8B84B))
                 )
                 Text(
-                    text = "TRED 导览  %02d / %02d".format(stepIndex + 1, COACH_STEPS.size),
+                    text = "TRED Tour  %02d / %02d".format(stepIndex + 1, COACH_STEPS.size),
                     color = Color(0xFFF3EFE6),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -569,7 +569,7 @@ fun OnboardingCoachOverlay(
                     .padding(horizontal = 13.dp, vertical = 5.5.dp)
             ) {
                 Text(
-                    text = "跳过",
+                    text = "Skip",
                     color = Color(0xFFD6D6DE),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium
@@ -687,7 +687,7 @@ fun OnboardingCoachOverlay(
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp)
                         ) {
-                            Text("上一步", color = Color(0xFFC8C8D2), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Text("Back", color = Color(0xFFC8C8D2), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                     } else {
                         Spacer(Modifier.width(56.dp))
@@ -731,7 +731,7 @@ fun OnboardingCoachOverlay(
                             .padding(horizontal = 16.dp, vertical = 7.5.dp)
                     ) {
                         Text(
-                            text = if (isLast) "开始拍摄" else "下一步",
+                            text = if (isLast) "Start Shooting" else "Next",
                             color = Color.Black,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold

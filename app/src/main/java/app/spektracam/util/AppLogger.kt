@@ -83,7 +83,7 @@ object AppLogger {
     fun init(context: Context) {
         val dir = File(context.filesDir, "logs").apply { mkdirs() }
         logDir = dir
-        i("App", "========== TRED 启动 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ==========")
+        i("App", "========== TRED start v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) ==========")
         i("Device", buildDeviceHeader(context))
     }
 
@@ -120,15 +120,15 @@ object AppLogger {
         logDir = dir
         val stack = Log.getStackTraceString(throwable)
         val crashHeader = buildString {
-            appendLine("=== TRED 崩溃报告 ===")
-            appendLine("时间: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+            appendLine("=== TRED Crash Report ===")
+            appendLine("Time: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
             appendLine(buildDeviceHeader(context))
             if (runtimeSnapshot.isNotBlank()) {
-                appendLine("崩溃前状态: $runtimeSnapshot")
+                appendLine("State before crash: $runtimeSnapshot")
             }
-            appendLine("崩溃线程: $threadName")
-            appendLine("异常摘要: ${throwable.javaClass.name}: ${throwable.message}")
-            appendLine("--- 堆栈详情 ---")
+            appendLine("Crashing thread: $threadName")
+            appendLine("Exception summary: ${throwable.javaClass.name}: ${throwable.message}")
+            appendLine("--- Stack trace ---")
             appendLine(stack)
         }
         append("CRASH", "Uncaught", "Thread=$threadName ${throwable.javaClass.simpleName}: ${throwable.message}\n$stack")
@@ -210,13 +210,13 @@ object AppLogger {
             appVersion = "TRED v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
             deviceModel = "${Build.BRAND} ${Build.MODEL}",
             androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-            ramText = if (totalMb > 0) "可用 ${availMb}MB / ${totalMb}MB" else "未知",
+            ramText = if (totalMb > 0) "Available ${availMb}MB / ${totalMb}MB" else "Unknown",
             isLowRam = lowMem,
             storageFreeGb = freeGb,
             videoCapability = FilmVideoRecorder.probeMaxVideoCapabilitySummary(),
-            cameraSummary = cameraSummary.ifBlank { "等待相机初始化" },
-            engineSummary = engineSummary.ifBlank { "等待引擎初始化" },
-            runtimeSnapshot = runtimeSnapshot.ifBlank { "默认待机" },
+            cameraSummary = cameraSummary.ifBlank { "Waiting for camera init" },
+            engineSummary = engineSummary.ifBlank { "Waiting for engine init" },
+            runtimeSnapshot = runtimeSnapshot.ifBlank { "Idle" },
             errorCount = errCnt,
             warnCount = warnCnt,
             hasJavaCrash = hasJavaCrash,
@@ -237,15 +237,15 @@ object AppLogger {
         val javaCrashFile = File(context.filesDir, "logs/last_crash.txt")
         if (javaCrashFile.isFile) {
             val txt = runCatching { javaCrashFile.readText() }.getOrDefault("")
-            val summaryLine = txt.lineSequence().firstOrNull { it.startsWith("异常摘要:") }
+            val summaryLine = txt.lineSequence().firstOrNull { it.startsWith("Exception summary:") || it.startsWith("异常摘要:") }
                 ?: txt.lineSequence().firstOrNull { it.contains("Exception") || it.contains("Error") }
-                ?: "检测到未捕获异常"
+                ?: "Uncaught exception detected"
             findings.add(
                 DiagnosticFinding(
                     severity = FindingSeverity.ERROR,
-                    title = "检测到历史闪退记录",
+                    title = "Previous crash records detected",
                     detail = summaryLine.take(140),
-                    suggestion = "点击下方「导出反馈包」发送给开发者，堆栈已自动附带"
+                    suggestion = "Tap “Export Feedback Bundle” below to send it to the developer; the stack trace is attached automatically"
                 )
             )
         }
@@ -256,9 +256,9 @@ object AppLogger {
             findings.add(
                 DiagnosticFinding(
                     severity = FindingSeverity.ERROR,
-                    title = "底层暗房引擎异常中断",
-                    detail = head.ifBlank { "检测到原生渲染库崩溃转储" },
-                    suggestion = "建议暂时在设置中切换为「JPEG 快速直出」或使用「数码直出」风格，并导出日志排查"
+                    title = "Native darkroom engine aborted",
+                    detail = head.ifBlank { "Native render library crash dump detected" },
+                    suggestion = "Try switching to “Fast JPEG Output” in Settings or using a “Digital Direct” style for now, then export the logs"
                 )
             )
         }
@@ -267,9 +267,9 @@ object AppLogger {
             findings.add(
                 DiagnosticFinding(
                     severity = FindingSeverity.WARN,
-                    title = "可用运行内存偏紧 (${health.ramText})",
-                    detail = "后台占用内存较多时，连续拍摄 RAW 底片或高分辨率视频可能变慢",
-                    suggestion = "建议清理后台应用，或在设置中关闭「RAW 无损底片」以降低内存压力"
+                    title = "Available RAM is tight (${health.ramText})",
+                    detail = "With heavy background memory use, continuous RAW negative capture or high-resolution video may slow down",
+                    suggestion = "Close background apps or turn off “RAW Lossless Negative” in Settings to reduce memory pressure"
                 )
             )
         }
@@ -278,9 +278,9 @@ object AppLogger {
             findings.add(
                 DiagnosticFinding(
                     severity = FindingSeverity.WARN,
-                    title = "存储空间不足 (剩余 ${"%.1f".format(health.storageFreeGb)}GB)",
-                    detail = "剩余空间过低可能导致照片、实况或 4K 视频写入失败",
-                    suggestion = "建议先清理手机相册或缓存释放空间"
+                    title = "Low storage (remaining ${"%.1f".format(health.storageFreeGb)}GB)",
+                    detail = "Very low free space can make photo, Live Photo or 4K video writes fail",
+                    suggestion = "Clean up the gallery or cache to free space"
                 )
             )
         }
@@ -290,9 +290,9 @@ object AppLogger {
             findings.add(
                 DiagnosticFinding(
                     severity = FindingSeverity.WARN,
-                    title = "检测到相机镜头会话回落或报错",
+                    title = "Camera lens session fallback or error detected",
                     detail = camErr.message.lines().first().take(130),
-                    suggestion = "部分机型副摄限制第三方相机直连物理镜头，软件已自动尝试回退兼容方案"
+                    suggestion = "On some devices the secondary cameras block third-party access to physical lenses, so the app fell back to a compatibility path"
                 )
             )
         }
@@ -302,9 +302,9 @@ object AppLogger {
             findings.add(
                 DiagnosticFinding(
                     severity = if (videoErr.level == "E") FindingSeverity.ERROR else FindingSeverity.WARN,
-                    title = if (videoErr.level == "E") "视频编码器启动异常" else "视频规格已自动适配硬件上限",
+                    title = if (videoErr.level == "E") "Video encoder failed to start" else "Video specs were adapted to the hardware limit",
                     detail = videoErr.message.lines().first().take(130),
-                    suggestion = "当前设备能力：${health.videoCapability}；推荐选用 1080P 30帧"
+                    suggestion = "Device capability: ${health.videoCapability}; 1080P 30fps is recommended"
                 )
             )
         }
@@ -318,9 +318,9 @@ object AppLogger {
             findings.add(
                 DiagnosticFinding(
                     severity = FindingSeverity.WARN,
-                    title = "实况封装或相册保存出现警告",
+                    title = "Warning while packaging the Live Photo or saving to the gallery",
                     detail = liveErr.message.lines().first().take(130),
-                    suggestion = "请检查相册存储权限，并将日志导出给开发者进一步核对机型相册兼容"
+                    suggestion = "Check gallery storage permission and export the logs so the developer can verify device gallery compatibility"
                 )
             )
         }
@@ -329,9 +329,9 @@ object AppLogger {
             findings.add(
                 DiagnosticFinding(
                     severity = FindingSeverity.OK,
-                    title = "运行状态健康",
-                    detail = "未检测到崩溃、相机报错或编码异常 · ${health.videoCapability}",
-                    suggestion = "若遇到体验或色彩问题，可选择下方标签并填写说明后导出日志反馈"
+                    title = "Runtime health OK",
+                    detail = "No crashes, camera errors or encoder issues detected · ${health.videoCapability}",
+                    suggestion = "If you hit a UX or color issue, pick a tag below, add a note and export the log"
                 )
             )
         }
@@ -343,17 +343,17 @@ object AppLogger {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
             val mi = ActivityManager.MemoryInfo()
             am.getMemoryInfo(mi)
-            "RAM 可用 ${mi.availMem / (1024 * 1024)}MB / 总计 ${mi.totalMem / (1024 * 1024)}MB (lowMem=${mi.lowMemory})"
-        }.getOrDefault("RAM 未知")
+            "RAM available ${mi.availMem / (1024 * 1024)}MB / total ${mi.totalMem / (1024 * 1024)}MB (lowMem=${mi.lowMemory})"
+        }.getOrDefault("RAM unknown")
         val freeGb = runCatching {
             val stat = StatFs(Environment.getDataDirectory().path)
             "%.2fGB".format((stat.availableBlocksLong * stat.blockSizeLong).toDouble() / (1024.0 * 1024.0 * 1024.0))
-        }.getOrDefault("未知")
+        }.getOrDefault("Unknown")
         return buildString {
-            append("版本: TRED v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
-            append("机型: ${Build.BRAND} ${Build.MODEL} (${Build.MANUFACTURER} / ${Build.DEVICE})\n")
-            append("系统: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ABI=${Build.SUPPORTED_ABIS.joinToString(",")}\n")
-            append("硬件: ${Runtime.getRuntime().availableProcessors()}核 · $memStr · 可用存储 $freeGb")
+            append("Version: TRED v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n")
+            append("Device: ${Build.BRAND} ${Build.MODEL} (${Build.MANUFACTURER} / ${Build.DEVICE})\n")
+            append("OS: Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ABI=${Build.SUPPORTED_ABIS.joinToString(",")}\n")
+            append("Hardware: ${Runtime.getRuntime().availableProcessors()} cores · $memStr · free storage $freeGb")
         }
     }
 
@@ -369,7 +369,7 @@ object AppLogger {
             runCatching { sb.append(cur.readText()) }
         }
         val text = sb.toString()
-        return if (text.length > maxChars) "...(较早日志已截断)\n" + text.takeLast(maxChars) else text
+        return if (text.length > maxChars) "...(earlier log entries truncated)\n" + text.takeLast(maxChars) else text
     }
 
     fun buildFullDiagnosticReport(
@@ -380,66 +380,66 @@ object AppLogger {
         val findings = analyzeKnownIssues(context)
         val sb = StringBuilder()
         sb.appendLine("========================================")
-        sb.appendLine("TRED 诊断与问题反馈报告")
-        sb.appendLine("导出时间: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+        sb.appendLine("TRED Diagnostics & Feedback Report")
+        sb.appendLine("Exported: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
         sb.appendLine("========================================")
 
         if (issueCategory.isNotBlank() || userNote.isNotBlank()) {
-            sb.appendLine("--- 用户反馈摘要 ---")
-            if (issueCategory.isNotBlank()) sb.appendLine("问题分类: $issueCategory")
-            if (userNote.isNotBlank()) sb.appendLine("现象描述: ${userNote.trim()}")
+            sb.appendLine("--- User feedback summary ---")
+            if (issueCategory.isNotBlank()) sb.appendLine("Category: $issueCategory")
+            if (userNote.isNotBlank()) sb.appendLine("Description: ${userNote.trim()}")
             sb.appendLine()
         }
 
-        sb.appendLine("--- 自动排查结论 ---")
+        sb.appendLine("--- Automatic findings ---")
         findings.forEach { f ->
             sb.appendLine("[${f.severity.name}] ${f.title}: ${f.detail}")
         }
         sb.appendLine()
 
-        sb.appendLine("--- 设备与视频能力 ---")
+        sb.appendLine("--- Device & video capability ---")
         sb.appendLine(buildDeviceHeader(context))
-        sb.appendLine("视频编码能力: ${FilmVideoRecorder.probeMaxVideoCapabilitySummary()}")
+        sb.appendLine("Video encoding capability: ${FilmVideoRecorder.probeMaxVideoCapabilitySummary()}")
         if (runtimeSnapshot.isNotBlank()) {
-            sb.appendLine("当前拍摄状态: $runtimeSnapshot")
+            sb.appendLine("Current capture state: $runtimeSnapshot")
         }
         sb.appendLine()
 
         if (cameraSummary.isNotBlank()) {
-            sb.appendLine("--- 相机硬件与镜头拓扑 ---")
+            sb.appendLine("--- Camera hardware & lens topology ---")
             sb.appendLine(cameraSummary.trim())
             sb.appendLine()
         }
 
         if (engineSummary.isNotBlank()) {
-            sb.appendLine("--- 引擎底层自检 ---")
+            sb.appendLine("--- Native engine self-check ---")
             sb.appendLine(engineSummary.trim())
             sb.appendLine()
         }
 
         val lastCrash = File(context.filesDir, "logs/last_crash.txt")
         if (lastCrash.isFile) {
-            sb.appendLine("--- 最近一次 Java 崩溃记录 ---")
+            sb.appendLine("--- Last Java crash record ---")
             runCatching { sb.appendLine(lastCrash.readText().take(8000)) }
             sb.appendLine()
         }
 
         val nativeCrash = File(context.filesDir, "native-crash.txt")
         if (nativeCrash.isFile) {
-            sb.appendLine("--- 最近一次 Native 底层崩溃记录 ---")
+            sb.appendLine("--- Last native crash record ---")
             runCatching { sb.appendLine(nativeCrash.readText().take(8000)) }
             sb.appendLine()
         }
 
         val vkLog = File(context.cacheDir, "spk-vk.log")
         if (vkLog.isFile && vkLog.length() > 0) {
-            sb.appendLine("--- GPU 渲染运行日志（尾部） ---")
+            sb.appendLine("--- GPU render log (tail) ---")
             runCatching { sb.appendLine(vkLog.readText().takeLast(4000)) }
             sb.appendLine()
         }
 
-        sb.appendLine("--- 运行日志记录 ---")
-        sb.appendLine(readRecentLogs(context, maxChars = 48000).ifBlank { "(暂无运行日志)" })
+        sb.appendLine("--- Runtime log ---")
+        sb.appendLine(readRecentLogs(context, maxChars = 48000).ifBlank { "(no runtime log yet)" })
         return sb.toString()
     }
 
@@ -466,19 +466,19 @@ object AppLogger {
             val file = exportReportFile(context, issueCategory, userNote)
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             val subject = buildString {
-                append("TRED 诊断反馈")
+                append("TRED Diagnostic Feedback")
                 if (issueCategory.isNotBlank()) append(" [$issueCategory]")
                 append(" (${Build.BRAND} ${Build.MODEL})")
             }
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, subject)
-                putExtra(Intent.EXTRA_TEXT, "TRED 诊断反馈日志文件，含设备信息、自动排查结论与完整运行记录。")
+                putExtra(Intent.EXTRA_TEXT, "TRED diagnostic feedback log with device info, automatic findings and the full runtime log.")
                 putExtra(Intent.EXTRA_STREAM, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            val chooser = Intent.createChooser(intent, "分享诊断反馈包给开发者").apply {
+            val chooser = Intent.createChooser(intent, "Share the diagnostic bundle with the developer").apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)
@@ -496,7 +496,7 @@ object AppLogger {
     ): Boolean {
         return try {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("TRED 诊断日志", buildFullDiagnosticReport(context, issueCategory, userNote)))
+            cm.setPrimaryClip(ClipData.newPlainText("TRED Diagnostic Log", buildFullDiagnosticReport(context, issueCategory, userNote)))
             true
         } catch (_: Throwable) {
             false
@@ -512,6 +512,6 @@ object AppLogger {
             runCatching { File(context.filesDir, "last-crash.txt").delete() }
             runCatching { File(context.filesDir, "native-crash.txt").delete() }
         }
-        i("App", "用户已清空历史诊断日志")
+        i("App", "User cleared the diagnostic log history")
     }
 }
