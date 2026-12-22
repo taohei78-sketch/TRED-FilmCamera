@@ -260,21 +260,11 @@ fun FilmRollScreen(
                     Text(
                         text = if (batchSelectMode) "${selectedIds.size} selected" else "Gallery",
                         color = if (batchSelectMode) Color(0xFFE8B84B) else Color(0xFFF5F5F7),
-                        fontSize = 19.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 0.2.sp
-                    )
-                    val active = jobs.count { it.status == DevelopStatus.QUEUED || it.status == DevelopStatus.DEVELOPING }
-                    Text(
-                        text = when {
-                            batchSelectMode -> "Supports batch re-develop, export, contact sheet (2–9) and delete"
-                            active > 0 -> "Developing $active · ${jobs.size} items total"
-                            else -> "${jobs.size} items · long-press to select"
-                        },
-                        color = if (active > 0 && !batchSelectMode) Color(0xFFD4A955) else Color(0xFF7D7D87),
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        letterSpacing = 0.2.sp,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
@@ -333,12 +323,12 @@ fun FilmRollScreen(
                                 .background(Color(0xFF151518))
                                 .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
                                 .clickable(onClick = onImportAlbumPhoto)
-                                .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Outlined.AddPhotoAlternate, contentDescription = "Batch Import", tint = Color(0xFFE8B84B), modifier = Modifier.size(14.dp))
-                            Text("Import", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text("Import", color = Color(0xFFEAEAEF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
 
                         // Multi-select Batch Management (Batch Delete / Redevelop / Export / Contact Sheet)
@@ -353,12 +343,12 @@ fun FilmRollScreen(
                                         batchSelectMode = true
                                         selectedIds = emptyList()
                                     }
-                                    .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                                    .padding(horizontal = 8.dp, vertical = 6.5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(Icons.Outlined.Checklist, contentDescription = "Batch", tint = Color(0xFFEAEAEF), modifier = Modifier.size(14.dp))
-                                Text("Select", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                Text("Select", color = Color(0xFFEAEAEF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                             }
                         }
 
@@ -369,16 +359,34 @@ fun FilmRollScreen(
                                 .background(Color(0xFF151518))
                                 .border(0.6.dp, Color(0xFF282830), RoundedCornerShape(999.dp))
                                 .clickable(onClick = onOpenDoubleExposureStudio)
-                                .padding(horizontal = 10.dp, vertical = 6.5.dp),
+                                .padding(horizontal = 8.dp, vertical = 6.5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(Icons.Outlined.Layers, contentDescription = "Double Exposure", tint = Color(0xFFEAEAEF), modifier = Modifier.size(13.5.dp))
-                            Text("Double Exp", color = Color(0xFFEAEAEF), fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                            Text("Double Exp", color = Color(0xFFEAEAEF), fontSize = 11.sp, fontWeight = FontWeight.Medium)
                         }
                     }
                 }
             }
+
+            val active = jobs.count { it.status == DevelopStatus.QUEUED || it.status == DevelopStatus.DEVELOPING }
+            Text(
+                text = when {
+                    batchSelectMode -> "Supports batch re-develop, export, contact sheet (2–9) and delete"
+                    active > 0 -> "Developing $active · ${jobs.size} items total"
+                    else -> "${jobs.size} items · long-press to select"
+                },
+                color = if (active > 0 && !batchSelectMode) Color(0xFFD4A955) else Color(0xFF7D7D87),
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 12.dp)
+                    .padding(bottom = 6.dp)
+            )
 
             if (jobs.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -1230,12 +1238,20 @@ private fun FloatingDockAction(
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(19.dp))
-        Text(text = label, color = tint.copy(alpha = 0.85f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+        Text(
+            text = label,
+            color = tint.copy(alpha = 0.85f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
