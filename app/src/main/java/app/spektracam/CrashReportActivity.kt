@@ -27,7 +27,7 @@ class CrashReportActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val summary = intent.getStringExtra(EXTRA_CRASH_SUMMARY) ?: "程序发生未捕获异常"
+        val summary = intent.getStringExtra(EXTRA_CRASH_SUMMARY) ?: "Uncaught exception occurred"
         val reportText = runCatching { AppLogger.buildFullDiagnosticReport(this) }
             .getOrDefault(summary)
 
@@ -38,7 +38,7 @@ class CrashReportActivity : Activity() {
         }
 
         val title = TextView(this).apply {
-            text = "TRED 遇到异常"
+            text = "TRED ran into an error"
             setTextColor(Color.WHITE)
             textSize = 20f
             typeface = Typeface.DEFAULT_BOLD
@@ -46,7 +46,7 @@ class CrashReportActivity : Activity() {
         root.addView(title)
 
         val subtitle = TextView(this).apply {
-            text = "已自动收集完整机型与报错日志。请点击下方「分享日志」或「复制日志」发给开发者快速修复。"
+            text = "Device model and error logs were collected automatically. Tap “Share Logs” or “Copy Logs” below and send them to the developer for a quick fix."
             setTextColor(Color.parseColor("#B0B4BC"))
             textSize = 13f
             setPadding(0, 14, 0, 28)
@@ -59,34 +59,34 @@ class CrashReportActivity : Activity() {
         }
 
         val shareBtn = Button(this).apply {
-            text = "分享日志文件"
+            text = "Share Log File"
             setBackgroundColor(Color.parseColor("#F2B705"))
             setTextColor(Color.BLACK)
             setOnClickListener {
                 val ok = AppLogger.shareLogReport(this@CrashReportActivity)
                 if (!ok) {
                     AppLogger.copyLogReportToClipboard(this@CrashReportActivity)
-                    Toast.makeText(this@CrashReportActivity, "已改为复制全部日志到剪贴板", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@CrashReportActivity, "Switched to copying all logs to clipboard", Toast.LENGTH_LONG).show()
                 }
             }
         }
 
         val copyBtn = Button(this).apply {
-            text = "复制日志"
+            text = "Copy Logs"
             setBackgroundColor(Color.parseColor("#25272E"))
             setTextColor(Color.WHITE)
             setOnClickListener {
                 val ok = AppLogger.copyLogReportToClipboard(this@CrashReportActivity)
                 Toast.makeText(
                     this@CrashReportActivity,
-                    if (ok) "完整诊断日志已复制，可直接粘贴发送" else "复制失败",
+                    if (ok) "Full diagnostic log copied — you can paste and send it" else "Copy failed",
                     Toast.LENGTH_SHORT
                 ).show()
             }
         }
 
         val restartBtn = Button(this).apply {
-            text = "重新打开"
+            text = "Reopen"
             setBackgroundColor(Color.parseColor("#25272E"))
             setTextColor(Color.WHITE)
             setOnClickListener {

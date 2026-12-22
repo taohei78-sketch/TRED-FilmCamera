@@ -73,12 +73,12 @@ object CustomLutEngine {
      * Optical finish presets selectable in RecipeSheet for Custom 3D LUTs.
      */
     val FINISH_MEDIA: List<PaperMedium> = listOf(
-        PaperMedium("lut_standard", "原味直出", EngineType.CUSTOM_LUT),
-        PaperMedium("lut_mist_soft", "1/4 黑柔雾", EngineType.CUSTOM_LUT),
-        PaperMedium("lut_crisp_clear", "清澈微反差", EngineType.CUSTOM_LUT),
-        PaperMedium("lut_pastel_high", "轻薄高调", EngineType.CUSTOM_LUT),
-        PaperMedium("lut_warm_silk", "柔光微暖", EngineType.CUSTOM_LUT),
-        PaperMedium("lut_cool_gloss", "清冷高反差", EngineType.CUSTOM_LUT)
+        PaperMedium("lut_standard", "Natural Direct", EngineType.CUSTOM_LUT),
+        PaperMedium("lut_mist_soft", "1/4 Black Mist", EngineType.CUSTOM_LUT),
+        PaperMedium("lut_crisp_clear", "Clear Micro-Contrast", EngineType.CUSTOM_LUT),
+        PaperMedium("lut_pastel_high", "Light High-key", EngineType.CUSTOM_LUT),
+        PaperMedium("lut_warm_silk", "Soft Warm Glow", EngineType.CUSTOM_LUT),
+        PaperMedium("lut_cool_gloss", "Cool High Contrast", EngineType.CUSTOM_LUT)
     )
 
     data class CustomLutProfile(
@@ -168,8 +168,8 @@ object CustomLutEngine {
                         CustomLutProfile(
                             id = id,
                             name = o.optString("name", id).ifBlank { id },
-                            brand = o.optString("brand", "特调").ifBlank { "特调" },
-                            subtitle = o.optString("subtitle", "3D LUT 特调色彩"),
+                            brand = o.optString("brand", "Custom").ifBlank { "Custom" },
+                            subtitle = o.optString("subtitle", "3D LUT Custom Color"),
                             shortTag = o.optString("shortTag", "LUT").take(6).uppercase(),
                             category = cat,
                             accentHex = accentHex,

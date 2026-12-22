@@ -1,4 +1,4 @@
-// SpektraCam - Studio Optical Tilt-Shift Miniature ("小人国") Linear-Light Bokeh Renderer
+// SpektraCam - Studio Optical Tilt-Shift Miniature ("Miniature") Linear-Light Bokeh Renderer
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.spektracam.engine
 

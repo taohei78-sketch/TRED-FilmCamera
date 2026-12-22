@@ -108,7 +108,7 @@ class DualEngineManager(private val context: Context) {
     private val _ready = MutableStateFlow(false)
     val ready: StateFlow<Boolean> = _ready.asStateFlow()
 
-    private val _initStatus = MutableStateFlow("正在准备胶片与色彩库...")
+    private val _initStatus = MutableStateFlow("Preparing film and color library...")
     val initStatus: StateFlow<String> = _initStatus.asStateFlow()
 
     private val _stocks = MutableStateFlow<List<FilmStock>>(emptyList())
@@ -127,20 +127,20 @@ class DualEngineManager(private val context: Context) {
             if (_ready.value) return
             withContext(Dispatchers.IO) {
                 try {
-                    _initStatus.value = "加载胶片档案..."
+                    _initStatus.value = "Loading film profiles..."
                     loadCatalogs()
 
-                    _initStatus.value = "准备暗房胶片资源..."
+                    _initStatus.value = "Preparing darkroom film assets..."
                     val spkDir = File(context.filesDir, "resources")
                     unpackAssetTree("resources", spkDir, ASSETS_VERSION)
                     spkResourcesDir = spkDir
 
-                    _initStatus.value = "准备银盐胶卷资源..."
+                    _initStatus.value = "Preparing silver-halide film assets..."
                     val fotuDir = File(context.filesDir, "fotufilm")
                     FotuFilm.unpack(context, fotuDir, ASSETS_VERSION)
                     fotuResourcesDir = fotuDir
 
-                    _initStatus.value = "启动暗房显影引擎..."
+                    _initStatus.value = "Starting darkroom develop engine..."
                     val diagBuilder = StringBuilder()
                     try {
                         SpektraLabEngine.prepare(context.applicationInfo.nativeLibraryDir)
@@ -185,11 +185,11 @@ class DualEngineManager(private val context: Context) {
                     _engineDiagnostics.value = diagText
                     AppLogger.setEngineSummary(diagText)
                     AppLogger.i(TAG, "Dual engine initialized (${_stocks.value.size} stocks):\n$diagText")
-                    _initStatus.value = "已就绪 (${_stocks.value.size} 款风格)"
+                    _initStatus.value = "Ready (${_stocks.value.size} styles)"
                     _ready.value = true
                 } catch (t: Throwable) {
                     AppLogger.e(TAG, "Engine initialization failed", t)
-                    _initStatus.value = "引擎初始化异常: ${t.message}"
+                    _initStatus.value = "Engine init error: ${t.message}"
                 }
             }
         }
@@ -203,10 +203,10 @@ class DualEngineManager(private val context: Context) {
             EngineType.CUSTOM_LUT -> CustomLutEngine.FINISH_MEDIA
             EngineType.SPEKTRALAB -> {
                 if (stock.isPositive) {
-                    listOf(PaperMedium("__scan__", "反转片直扫 · 无相纸", EngineType.SPEKTRALAB))
+                    listOf(PaperMedium("__scan__", "Reversal scan · no paper", EngineType.SPEKTRALAB))
                 } else {
                     val list = _spkPapers.value.toMutableList()
-                    list.add(PaperMedium("__scan__", "数字直扫 · 无相纸", EngineType.SPEKTRALAB))
+                    list.add(PaperMedium("__scan__", "Digital scan · no paper", EngineType.SPEKTRALAB))
                     list
                 }
             }
@@ -279,7 +279,7 @@ class DualEngineManager(private val context: Context) {
                             stockId = id,
                             name = name,
                             brand = brand,
-                            subtitle = "$brand · 暗房胶片",
+                            subtitle = "$brand · Darkroom Film",
                             category = category,
                             defaultPaperId = if (isPositive) "__scan__" else targetPrint,
                             isPositive = isPositive,
@@ -434,7 +434,7 @@ class DualEngineManager(private val context: Context) {
                     // Legacy GPU safety retry 1: memory-bounded Vulkan retry (handles 128MiB / 4-6GB Mali GPUs)
                     val safeVkOk = if (spkEngine != null) {
                         AppLogger.w(TAG, "SpektraLab full render failed for ${stock.stockId}; retrying memory-safe Vulkan pass")
-                        onProgress("适配老机型显存重试中...")
+                        onProgress("Retrying with an older-device VRAM profile...")
                         developFileWithSpektra(
                             sourceFile, isRaw, outputJpegFile, recipe, stock, frameNumber,
                             exifSummary, digitalZoomCrop, captureUserEv, captureAutoBiasEv, wasFlashFired, skipGateCrop,
@@ -483,7 +483,7 @@ class DualEngineManager(private val context: Context) {
         onProgress: (String) -> Unit
     ): Boolean {
         return try {
-            onProgress("3D LUT 色彩渲染中...")
+            onProgress("Rendering 3D LUT color...")
             val rawBmp = if (isRaw) {
                 DoubleExposureEngine.decodeRawOriginalUpright(sourceFile, maxEdge = 3400)
             } else {
@@ -517,7 +517,7 @@ class DualEngineManager(private val context: Context) {
 
                 val captureIso = ImageQualityDenoiser.parseExifIso(exifSummary)
                 if (captureIso >= 400) {
-                    onProgress("低光纯净降噪优化...")
+                    onProgress("Optimizing low-light noise reduction...")
                     if (!scaled.isMutable) {
                         val mut = scaled.copy(Bitmap.Config.ARGB_8888, true)
                         scaled.recycle()
@@ -526,7 +526,7 @@ class DualEngineManager(private val context: Context) {
                     ImageQualityDenoiser.denoiseBitmapInPlace(scaled!!, captureIso)
                 }
 
-                onProgress("四面体高精度查表与光学渲染...")
+                onProgress("Tetrahedral high-precision lookup and optical rendering...")
                 graded = CustomLutEngine.processFullPhoto(
                     context = context,
                     source = scaled!!,
@@ -540,12 +540,12 @@ class DualEngineManager(private val context: Context) {
                 scaled = null
 
                 if (recipe.isApplePaletteActive) {
-                    onProgress("应用苹果摄影风格调色盘...")
+                    onProgress("Applying Apple photographic style palette...")
                     ApplePaletteEngine.applyInPlace(graded!!, recipe)
                 }
 
                 if (recipe.tiltShiftMode != app.spektracam.model.TiltShiftMode.OFF) {
-                    onProgress("光学移轴微缩景深渲染...")
+                    onProgress("Rendering optical tilt-shift miniature depth of field...")
                     TiltShiftRenderer.applyTiltShiftInPlace(graded!!, recipe, stock.isMonochrome)
                 }
 
@@ -601,7 +601,7 @@ class DualEngineManager(private val context: Context) {
         onProgress: (String) -> Unit
     ): Boolean {
         return try {
-            // Pure No-Filter Direct Camera Mode ("原图直出 · 无滤镜"):
+            // Pure No-Filter Direct Camera Mode ("Unfiltered Original · No Filter"):
             // Zero LUT, zero grain, zero halation, zero denoiser wash — exact native camera ISP output!
             if (OpenDrtCameraEngine.isOriginalDirect(stock)) {
                 val hasWb = kotlin.math.abs(recipe.warmth) > 0.015f || kotlin.math.abs(recipe.tint) > 0.015f
@@ -612,11 +612,11 @@ class DualEngineManager(private val context: Context) {
                 if (!isRaw && !needGateCrop && !hasWb && !recipe.isApplePaletteActive &&
                     recipe.tiltShiftMode == app.spektracam.model.TiltShiftMode.OFF && !needDecoration
                 ) {
-                    onProgress("无损原图直出...")
+                    onProgress("Lossless original output...")
                     sourceFile.copyTo(outputJpegFile, overwrite = true)
                     return outputJpegFile.isFile && outputJpegFile.length() > 0L
                 }
-                onProgress("无滤镜原图输出...")
+                onProgress("Unfiltered original output...")
                 val origBmp = if (isRaw) {
                     DoubleExposureEngine.decodeRawOriginalUpright(sourceFile, maxEdge = 4096)
                 } else {
@@ -643,11 +643,11 @@ class DualEngineManager(private val context: Context) {
                         OpenDrtCameraEngine.applyKelvinWhiteBalanceToBitmap(cur!!, recipe.warmth, recipe.tint)
                     }
                     if (recipe.isApplePaletteActive) {
-                        onProgress("应用苹果摄影风格调色盘...")
+                        onProgress("Applying Apple photographic style palette...")
                         ApplePaletteEngine.applyInPlace(cur!!, recipe)
                     }
                     if (recipe.tiltShiftMode != app.spektracam.model.TiltShiftMode.OFF) {
-                        onProgress("光学移轴微缩景深渲染...")
+                        onProgress("Rendering optical tilt-shift miniature depth of field...")
                         TiltShiftRenderer.applyTiltShiftInPlace(cur!!, recipe, false)
                     }
                     decorated = if (needDecoration) {
@@ -681,7 +681,7 @@ class DualEngineManager(private val context: Context) {
                 }
             }
 
-            onProgress("色彩渲染中...")
+            onProgress("Rendering color...")
             val rawBmp = if (isRaw) {
                 DoubleExposureEngine.decodeRawOriginalUpright(sourceFile, maxEdge = 3400)
             } else {
@@ -715,7 +715,7 @@ class DualEngineManager(private val context: Context) {
 
                 val captureIso = ImageQualityDenoiser.parseExifIso(exifSummary)
                 if (captureIso >= 400) {
-                    onProgress("低光纯净降噪优化...")
+                    onProgress("Optimizing low-light noise reduction...")
                     if (!scaled.isMutable) {
                         val mut = scaled.copy(Bitmap.Config.ARGB_8888, true)
                         scaled.recycle()
@@ -724,7 +724,7 @@ class DualEngineManager(private val context: Context) {
                     ImageQualityDenoiser.denoiseBitmapInPlace(scaled!!, captureIso)
                 }
 
-                onProgress("调校通透肤色与光学柔雾...")
+                onProgress("Tuning clear skin tones and optical softness...")
                 graded = OpenDrtCameraEngine.processFullPhoto(
                     source = scaled!!,
                     recipe = recipe,
@@ -737,12 +737,12 @@ class DualEngineManager(private val context: Context) {
                 scaled = null
 
                 if (recipe.isApplePaletteActive) {
-                    onProgress("应用苹果摄影风格调色盘...")
+                    onProgress("Applying Apple photographic style palette...")
                     ApplePaletteEngine.applyInPlace(graded!!, recipe)
                 }
 
                 if (recipe.tiltShiftMode != app.spektracam.model.TiltShiftMode.OFF) {
-                    onProgress("光学移轴微缩景深渲染...")
+                    onProgress("Rendering optical tilt-shift miniature depth of field...")
                     TiltShiftRenderer.applyTiltShiftInPlace(graded!!, recipe, stock.isMonochrome)
                 }
 
@@ -855,7 +855,7 @@ class DualEngineManager(private val context: Context) {
         var nativePixels = 0L
         var jpegFlashAutoEvTrim = 0f
         try {
-            onProgress("解码底片数据...")
+            onProgress("Decoding negative data...")
             runCatching { engine.trimPool() }
             val availBytes = queryAvailableRamBytes()
             // Exact v1.0.0 behavior: pass 0 (full native RAW) on normal devices, only guard very low RAM (<1.8GB)
@@ -910,7 +910,7 @@ class DualEngineManager(private val context: Context) {
                 } else decodedBmp
                 try {
                     if (captureIso >= 400) {
-                        onProgress("低光纯净降噪优化...")
+                        onProgress("Optimizing low-light noise reduction...")
                         if (!bmp.isMutable) {
                             val mut = bmp.copy(Bitmap.Config.ARGB_8888, true)
                             bmp.recycle()
@@ -1006,7 +1006,7 @@ class DualEngineManager(private val context: Context) {
                     applyOfficialSceneLatitudeFit(s, recipe, isRaw, captureAutoBiasEv, captureIso)
                 }
 
-                onProgress("暗房显影中...")
+                onProgress("Darkroom developing...")
 
                 SpektraLabEngine.setExportExif(
                     exifSummary["make"] ?: android.os.Build.MANUFACTURER,
@@ -1033,7 +1033,7 @@ class DualEngineManager(private val context: Context) {
 
             // Blend filmStrength if < 0.99
             if (recipe.filmStrength < 0.98f && outputJpegFile.isFile && !isRaw) {
-                onProgress("混合胶片强度...")
+                onProgress("Blending film strength...")
                 blendWithOriginal(sourceFile, outputJpegFile, recipe.filmStrength, effectiveGate, effectiveZoom)
             }
             // Lossless Single-Pass Post-Processing:
@@ -1051,19 +1051,19 @@ class DualEngineManager(private val context: Context) {
                     var working = if (decoded.isMutable) decoded else decoded.copy(Bitmap.Config.ARGB_8888, true).also { decoded.recycle() }
                     try {
                         if (needWb) {
-                            onProgress("精准校色温 ${recipe.approxKelvin()}K...")
+                            onProgress("Calibrating white balance ${recipe.approxKelvin()}K...")
                             OpenDrtCameraEngine.applyKelvinWhiteBalanceToBitmap(working, recipe.warmth, recipe.tint)
                         }
                         if (needApple) {
-                            onProgress("应用苹果摄影风格调色盘...")
+                            onProgress("Applying Apple photographic style palette...")
                             ApplePaletteEngine.applyInPlace(working, recipe)
                         }
                         if (needTilt) {
-                            onProgress("光学移轴微缩景深渲染...")
+                            onProgress("Rendering optical tilt-shift miniature depth of field...")
                             TiltShiftRenderer.applyTiltShiftInPlace(working, recipe, stock.isMonochrome)
                         }
                         if (needWhiteBorder) {
-                            onProgress("生成画廊适配白框...")
+                            onProgress("Building gallery-ready white border...")
                             val framed = FilmBorderRenderer.applyGalleryWhiteBorder(
                                 source = working,
                                 includeExifPlate = recipe.whiteBorderExifEnabled,
@@ -1077,7 +1077,7 @@ class DualEngineManager(private val context: Context) {
                                 working = framed
                             }
                         } else if (needRebate) {
-                            onProgress("印制 ${activeRebateStyle.shortLabel} 胶片黑边...")
+                            onProgress("Printing ${activeRebateStyle.shortLabel} film border...")
                             val rebated = FilmRebateRenderer.applyRebate(
                                 source = working,
                                 style = activeRebateStyle,
@@ -1277,7 +1277,7 @@ class DualEngineManager(private val context: Context) {
             }
             val captureIso = ImageQualityDenoiser.parseExifIso(exifSummary)
             val fotuInputFile = if (!isRaw && captureIso >= 400) {
-                onProgress("低光纯净降噪优化...")
+                onProgress("Optimizing low-light noise reduction...")
                 val dec = decodeUprightBitmap(sourceFile)
                 if (dec != null) {
                     val mut = if (dec.isMutable) dec else dec.copy(Bitmap.Config.ARGB_8888, true).also { dec.recycle() }
@@ -1293,7 +1293,7 @@ class DualEngineManager(private val context: Context) {
                 } else sourceFile
             } else sourceFile
 
-            onProgress("银盐胶卷冲洗中...")
+            onProgress("Developing silver-halide film...")
             val screenMedium = FotuFilm.SCREEN == medium
             val paperBin = FotuFilm.mediumBin(medium)
             val (rawFotuHi, rawFotuSh) = when {
@@ -1333,7 +1333,7 @@ class DualEngineManager(private val context: Context) {
                 Log.e(TAG, "FotuFilm develop failed rc=$rc log=${FotuFilm.lastLog()}")
                 return@withLock false
             }
-            onProgress("应用片门裁切与印记...")
+            onProgress("Applying gate crop and edge marks...")
             val rawBmp = decodeUprightBitmap(tmpOut) ?: return@withLock false
             try {
                 val needMut = kotlin.math.abs(recipe.warmth) > 0.015f ||
@@ -1346,11 +1346,11 @@ class DualEngineManager(private val context: Context) {
                             OpenDrtCameraEngine.applyKelvinWhiteBalanceToBitmap(it, recipe.warmth, recipe.tint)
                         }
                         if (recipe.isApplePaletteActive) {
-                            onProgress("应用苹果摄影风格调色盘...")
+                            onProgress("Applying Apple photographic style palette...")
                             ApplePaletteEngine.applyInPlace(it, recipe)
                         }
                         if (recipe.tiltShiftMode != app.spektracam.model.TiltShiftMode.OFF) {
-                            onProgress("光学移轴微缩景深渲染...")
+                            onProgress("Rendering optical tilt-shift miniature depth of field...")
                             TiltShiftRenderer.applyTiltShiftInPlace(it, recipe, stock.isMonochrome)
                         }
                     }
@@ -1433,7 +1433,7 @@ class DualEngineManager(private val context: Context) {
     ): Boolean {
         val fotuTwin = findFotuFallbackStock(spkStock) ?: return false
         AppLogger.w(TAG, "Falling back to Fotufilm Halide CPU spectral engine: ${spkStock.stockId} -> ${fotuTwin.stockId} (isRaw=$isRaw)")
-        onProgress("自动切换 CPU 光谱显影 (${spkStock.name})...")
+        onProgress("Auto-switching to CPU spectral develop (${spkStock.name})...")
         var tempRawJpeg: File? = null
         return try {
             val inputForFotu = if (isRaw) {

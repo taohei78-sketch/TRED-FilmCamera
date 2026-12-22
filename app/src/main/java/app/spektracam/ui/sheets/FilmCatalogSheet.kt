@@ -72,9 +72,9 @@ import app.spektracam.ui.theme.CamColors
 
 /**
  * Redesigned Film & Style Library Sheet (v2.2.0):
- * - Curated "精选推荐" tab & priority ordering putting CineStill 800T (#1) and Fujifilm C200 (#2) at the front!
+ * - Curated "Featured" tab & priority ordering putting CineStill 800T (#1) and Fujifilm C200 (#2) at the front!
  * - Spacious vertical darkroom cards (maxLines = 2 full width) so long film names NEVER get cut off!
- * - Pure natural Chinese engine labels (数码直出 / 暗房胶片 / 银盐胶卷), zero competitor branding.
+ * - Pure natural engine labels (Digital Direct / Darkroom Film / Silver-Halide Film), zero competitor branding.
  * - Full-span scrollable header inside LazyVerticalGrid so Landscape & Portrait scroll seamlessly.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,7 +103,7 @@ fun FilmCatalogSheet(
     }
 
     // Smart Initial Tab Memory:
-    // 1) Restores user's last remembered catalog tab across restarts (never forced back to 精选推荐!).
+    // 1) Restores user's last remembered catalog tab across restarts (never forced back to Featured!).
     // 2) If the currently active stock isn't visible inside the restored filter (e.g. switched via Retro strip
     //    or picked a Custom LUT / Fotufilm roll), automatically locates that stock's engine tab so it is
     //    immediately visible and scrolled right into view!
@@ -249,7 +249,7 @@ fun FilmCatalogSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "风格与胶卷库",
+                                text = "Style & Film Library",
                                 color = Color.White,
                                 fontSize = if (isLandscape) 16.sp else 19.sp,
                                 fontWeight = FontWeight.Bold
@@ -257,9 +257,9 @@ fun FilmCatalogSheet(
                             val customLutTotal = stocks.count { it.engine == EngineType.CUSTOM_LUT }
                             Text(
                                 text = if (customLutTotal > 0) {
-                                    "共 ${stocks.size} 款 · 特调 LUT / 暗房胶片 / 银盐胶卷 / 数码直出"
+                                    "${stocks.size} styles · Custom LUT / Darkroom Film / Silver-Halide Film / Digital Direct"
                                 } else {
-                                    "共 ${stocks.size} 款 · 暗房胶片 / 银盐胶卷 / 数码直出"
+                                    "${stocks.size} styles · Darkroom Film / Silver-Halide Film / Digital Direct"
                                 },
                                 color = CamColors.SilverMuted,
                                 fontSize = 11.sp
@@ -272,7 +272,7 @@ fun FilmCatalogSheet(
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             Text(
-                                text = "共 ${filtered.size} 款",
+                                text = "${filtered.size} styles",
                                 color = CamColors.KodakAmber,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -281,7 +281,7 @@ fun FilmCatalogSheet(
                         }
                     }
 
-                    // Dedicated 1-Tap Pure Camera Mode ("普通拍摄 · 原图直出 / 无滤镜")
+                    // Dedicated 1-Tap Pure Camera Mode ("Plain Capture · Unfiltered Original / No Filter")
                     val directStock = remember(stocks) {
                         stocks.firstOrNull { app.spektracam.engine.OpenDrtCameraEngine.isOriginalDirect(it) }
                     }
@@ -320,7 +320,7 @@ fun FilmCatalogSheet(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "原",
+                                        text = "ORIG",
                                         color = if (isDirectActive) Color.Black else Color.White,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
@@ -328,13 +328,13 @@ fun FilmCatalogSheet(
                                 }
                                 Column {
                                     Text(
-                                        text = "普通拍摄 · 原图直出（无滤镜）",
+                                        text = "Plain Capture · Unfiltered Original (No Filter)",
                                         color = Color.White,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "零胶片调色、零颗粒、零柔光，纯净相机原始直出",
+                                        text = "No film grading, no grain, no softness — the camera's pure original output",
                                         color = CamColors.SilverMuted,
                                         fontSize = 10.sp,
                                         maxLines = 1,
@@ -345,13 +345,13 @@ fun FilmCatalogSheet(
                             if (isDirectActive) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "已启用原图直出",
+                                    contentDescription = "Unfiltered original enabled",
                                     tint = Color(0xFFE5E7EB),
                                     modifier = Modifier.size(18.dp)
                                 )
                             } else {
                                 Text(
-                                    text = "一键开启",
+                                    text = "Enable",
                                     color = Color(0xFFD5D7DF),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium
@@ -414,7 +414,7 @@ fun FilmCatalogSheet(
                                     modifier = Modifier.size(12.dp)
                                 )
                                 Text(
-                                    text = "常用",
+                                    text = "Frequent",
                                     color = CamColors.SilverMuted,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.Medium
@@ -467,7 +467,7 @@ fun FilmCatalogSheet(
                         onValueChange = { query = it },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true,
-                        placeholder = { Text("搜索胶卷或风格（如 暖阳青松 / GR / 800T / Portra / Natura）", fontSize = 12.sp) },
+                        placeholder = { Text("Search film or style (e.g. Warm Sun Pine / GR / 800T / Portra / Natura)", fontSize = 12.sp) },
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = CamColors.SilverMuted) },
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = CamColors.KodakAmber,
@@ -482,7 +482,7 @@ fun FilmCatalogSheet(
 
                     Spacer(Modifier.height(10.dp))
 
-                    // Engine source filter row — 特调 LUT placed FIRST at the front!
+                    // Engine source filter row — Custom LUT placed FIRST at the front!
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -492,7 +492,7 @@ fun FilmCatalogSheet(
                         val customLutCount = stocks.count { it.engine == EngineType.CUSTOM_LUT }
                         if (customLutCount > 0) {
                             CatalogFilterPill(
-                                label = "特调 LUT ($customLutCount)",
+                                label = "Custom LUT ($customLutCount)",
                                 selected = engineFilter == EngineType.CUSTOM_LUT && !recentsOnly && !favoritesOnly,
                                 accent = Color(0xFFE5C185),
                                 onClick = {
@@ -505,7 +505,7 @@ fun FilmCatalogSheet(
                             )
                         }
                         CatalogFilterPill(
-                            label = "全部 (${stocks.size})",
+                            label = "All (${stocks.size})",
                             selected = engineFilter == null && !recentsOnly && !favoritesOnly,
                             accent = Color.White,
                             onClick = {
@@ -516,7 +516,7 @@ fun FilmCatalogSheet(
                             }
                         )
                         CatalogFilterPill(
-                            label = "暗房胶片 (${stocks.count { it.engine == EngineType.SPEKTRALAB }})",
+                            label = "Darkroom Film (${stocks.count { it.engine == EngineType.SPEKTRALAB }})",
                             selected = engineFilter == EngineType.SPEKTRALAB && !recentsOnly && !favoritesOnly,
                             accent = CamColors.KodakAmber,
                             onClick = {
@@ -528,7 +528,7 @@ fun FilmCatalogSheet(
                             }
                         )
                         CatalogFilterPill(
-                            label = "银盐胶卷 (${stocks.count { it.engine == EngineType.FOTUFILM }})",
+                            label = "Silver-Halide Film (${stocks.count { it.engine == EngineType.FOTUFILM }})",
                             selected = engineFilter == EngineType.FOTUFILM && !recentsOnly && !favoritesOnly,
                             accent = CamColors.FujiGreen,
                             onClick = {
@@ -540,7 +540,7 @@ fun FilmCatalogSheet(
                             }
                         )
                         CatalogFilterPill(
-                            label = "数码直出 (${stocks.count { it.engine == EngineType.OPEN_CAMERA }})",
+                            label = "Digital Direct (${stocks.count { it.engine == EngineType.OPEN_CAMERA }})",
                             selected = engineFilter == EngineType.OPEN_CAMERA && !recentsOnly && !favoritesOnly,
                             accent = Color(0xFF56CCF2),
                             onClick = {
@@ -555,7 +555,7 @@ fun FilmCatalogSheet(
 
                     Spacer(Modifier.height(7.dp))
 
-                    // Category filter pills (leading with "最近常用", "我的收藏" & "精选推荐"!)
+                    // Category filter pills (leading with "Recently Used", "My Favorites" & "Featured"!)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -564,7 +564,7 @@ fun FilmCatalogSheet(
                     ) {
                         if (recentStocks.isNotEmpty()) {
                             CatalogFilterPill(
-                                label = "常用 (${recentStocks.size})",
+                                label = "Frequent (${recentStocks.size})",
                                 selected = recentsOnly,
                                 accent = Color(0xFFE5C185),
                                 onClick = {
@@ -580,7 +580,7 @@ fun FilmCatalogSheet(
                         }
                         if (onToggleFavorite != null) {
                             CatalogFilterPill(
-                                label = if (favoriteStockUids.isEmpty()) "★ 收藏" else "★ 收藏 (${favoriteStockUids.size})",
+                                label = if (favoriteStockUids.isEmpty()) "★ Favorites" else "★ Favorites (${favoriteStockUids.size})",
                                 selected = favoritesOnly,
                                 accent = CamColors.KodakAmber,
                                 onClick = {
@@ -667,7 +667,7 @@ fun FilmCatalogSheet(
                                 if (isSelected) {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "已选中",
+                                        contentDescription = "Selected",
                                         tint = accent,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -682,7 +682,7 @@ fun FilmCatalogSheet(
                                     ) {
                                         Icon(Icons.Default.Star, contentDescription = null, tint = CamColors.KodakAmber, modifier = Modifier.size(9.dp))
                                         Text(
-                                            text = if (recRank < 2) "主打" else "推荐",
+                                            text = if (recRank < 2) "Featured" else "Recommended",
                                             color = CamColors.KodakAmber,
                                             fontSize = 8.5.sp,
                                             fontWeight = FontWeight.Bold
@@ -704,7 +704,7 @@ fun FilmCatalogSheet(
                                     ) {
                                         Icon(
                                             imageVector = if (isFav) Icons.Default.Star else Icons.Default.StarBorder,
-                                            contentDescription = if (isFav) "取消收藏" else "收藏胶卷",
+                                            contentDescription = if (isFav) "Remove from favorites" else "Add to favorites",
                                             tint = if (isFav) CamColors.KodakAmber else CamColors.SilverMuted.copy(alpha = 0.72f),
                                             modifier = Modifier.size(14.dp)
                                         )

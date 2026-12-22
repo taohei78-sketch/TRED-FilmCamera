@@ -328,7 +328,7 @@ class FilmPreviewRenderer(
                     preFilm = blendDoubleExposure(ghostColor, rawSrc, uGhostMode, uGhostBalance);
                 }
 
-                // Live 60fps True Optical Scheimpflug Tilt-Shift ("小人国") Linear-Light Circular Bokeh (0 cost when OFF!)
+                // Live 60fps True Optical Scheimpflug Tilt-Shift ("Miniature") Linear-Light Circular Bokeh (0 cost when OFF!)
                 // Uses exact visible rounded viewfinder uGateRect so top & bottom blur 100% symmetrically
                 // and match the golden dashed focus lines pixel-for-pixel in ALL gates & Minimal/Retro modes!
                 float tsBlurAmt = 0.0;
@@ -1057,7 +1057,7 @@ class FilmPreviewRenderer(
     /**
      * Captures a single crisp upright ungraded camera frame from the OES camera texture via FBO
      * on the next GL draw (~6ms) — used so 12-bit RAW DNG photos ALWAYS have a clean upright
-     * original preview for "按住对比原图"!
+     * original preview for "Hold to compare with original"!
      */
     fun captureUngradedRawSnapshot(callback: (Bitmap?) -> Unit) {
         synchronized(snapshotLock) {

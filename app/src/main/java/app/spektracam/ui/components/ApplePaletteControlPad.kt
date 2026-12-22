@@ -1,4 +1,4 @@
-// SpektraCam - 1:1 Apple iPhone 16/17 Photographic Styles Control Pad ("苹果调色盘")
+// SpektraCam - 1:1 Apple iPhone 16/17 Photographic Styles Control Pad ("Apple Palette")
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.spektracam.ui.components
 
@@ -97,10 +97,10 @@ fun ApplePaletteGlyphIcon(
 }
 
 /**
- * 1:1 Faithful Recreation of Apple iPhone 16/17 Photographic Styles Control Pad ("苹果调色盘"):
- * - Horizontal swipeable Undertones (冷玫瑰/中性/玫瑰金/金色/琥珀色) & Moods (鲜明/自然/明朗/戏剧/静谧/舒适/空灵/柔和黑白/强烈黑白)
- * - Dynamic proximity 2D Dotted-Matrix Touch Pad: X = 颜色 (-100..+100), Y = 色调 (-100..+100)
- * - Bottom horizontal Apple Palette intensity scrubber (调色板 0..100)
+ * 1:1 Faithful Recreation of Apple iPhone 16/17 Photographic Styles Control Pad ("Apple Palette"):
+ * - Horizontal swipeable Undertones (Cool Rose / Neutral / Rose Gold / Gold / Amber) & Moods (Vivid / Natural / Bright / Dramatic / Quiet / Cozy / Ethereal / Soft B&W / Punchy B&W)
+ * - Dynamic proximity 2D Dotted-Matrix Touch Pad: X = Color (-100..+100), Y = Tone (-100..+100)
+ * - Bottom horizontal Apple Palette intensity scrubber (Palette 0..100)
  * - Live numeric readout + 1-tap Reset button + magnetic center-axis haptic detent!
  */
 @Composable
@@ -171,7 +171,7 @@ fun ApplePaletteControlPad(
                     maxLines = 1
                 )
                 Text(
-                    text = "色调 ${if (toneInt > 0) "+$toneInt" else "$toneInt"}  颜色 ${if (colorInt > 0) "+$colorInt" else "$colorInt"}  调色板 $paletteInt",
+                    text = "Tone ${if (toneInt > 0)"+$toneInt" else "$toneInt"}  Color ${if (colorInt > 0)"+$colorInt" else "$colorInt"}  Palette $paletteInt",
                     color = if (isModified) appleYellow.copy(alpha = 0.92f) else Color(0xFF8E8E93),
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
@@ -201,7 +201,7 @@ fun ApplePaletteControlPad(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "重置调色盘",
+                        contentDescription = "Reset Palette",
                         tint = if (isModified) appleYellow else Color(0xFF5A5A60),
                         modifier = Modifier.size(14.dp)
                     )
@@ -220,7 +220,7 @@ fun ApplePaletteControlPad(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
-                        contentDescription = "收起调色盘",
+                        contentDescription = "Collapse Palette",
                         tint = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.size(14.dp)
                     )
@@ -274,7 +274,7 @@ fun ApplePaletteControlPad(
             }
         }
 
-        // 3) 1:1 Apple 2D Dynamic Proximity Dotted-Matrix Control Pad (X = 颜色, Y = 色调)
+        // 3) 1:1 Apple 2D Dynamic Proximity Dotted-Matrix Control Pad (X = Color, Y = Tone)
         var lastSnapToneZero by remember { mutableFloatStateOf(tone) }
         var lastSnapColorZero by remember { mutableFloatStateOf(color) }
         val padHeight = if (compact) 118.dp else 138.dp
@@ -423,39 +423,39 @@ fun ApplePaletteControlPad(
 
             // Minimal Apple Axis Micro-Labels
             Text(
-                text = "色调 +",
+                text = "Tone +",
                 color = Color.White.copy(alpha = 0.36f),
                 fontSize = 8.5.sp,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = 3.dp)
             )
             Text(
-                text = "色调 -",
+                text = "Tone -",
                 color = Color.White.copy(alpha = 0.36f),
                 fontSize = 8.5.sp,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp)
             )
             Text(
-                text = "颜色 -",
+                text = "Color -",
                 color = Color.White.copy(alpha = 0.36f),
                 fontSize = 8.5.sp,
                 modifier = Modifier.align(Alignment.CenterStart).padding(start = 6.dp)
             )
             Text(
-                text = "颜色 +",
+                text = "Color +",
                 color = Color.White.copy(alpha = 0.36f),
                 fontSize = 8.5.sp,
                 modifier = Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)
             )
         }
 
-        // 4) Bottom Apple Horizontal Palette Scrubber Bar (调色板 0..100)
+        // 4) Bottom Apple Horizontal Palette Scrubber Bar (Palette 0..100)
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "调色板",
+                text = "Palette",
                 color = Color(0xFFB5B5BC),
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Medium
@@ -536,7 +536,7 @@ fun ApplePaletteControlPad(
 }
 
 /**
- * 1:1 Apple iOS 26 Dedicated Liquid Glass Photographic Styles Components ("苹果专属液态玻璃调色盘"):
+ * 1:1 Apple iOS 26 Dedicated Liquid Glass Photographic Styles Components ("Apple-exclusive Liquid Glass Palette"):
  *
  * - Replaces normal camera chrome cleanly with silky spring transitions (ZERO background button bleed!)
  * - Automatically adapts layout to EVERY FilmGate (4:3, 3:2, 6x7, HALF, 1:1, and 65:24 XPan) so
@@ -579,14 +579,14 @@ fun AppleLiquidGlassReadoutCapsule(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        LiquidReadoutPair("色调", toneInt, active = abs(toneInt) > 0)
-        LiquidReadoutPair("颜色", colorInt, active = abs(colorInt) > 0)
-        LiquidReadoutPair("调色板", paletteInt, active = paletteInt > 0, signed = false)
+        LiquidReadoutPair("Tone", toneInt, active = abs(toneInt) > 0)
+        LiquidReadoutPair("Color", colorInt, active = abs(colorInt) > 0)
+        LiquidReadoutPair("Palette", paletteInt, active = paletteInt > 0, signed = false)
     }
 }
 
 /**
- * Dedicated Portrait Top Bar ABOVE viewfinder (symmetric: [Gate] — [色调 颜色 调色板] — [:::]).
+ * Dedicated Portrait Top Bar ABOVE viewfinder (symmetric: [Gate] — [Tone Color Palette] — [:::]).
  * Lets users also switch aspect ratios directly inside Palette Mode with fluid spring morphing!
  */
 @Composable
@@ -824,7 +824,7 @@ fun AppleLiquidGlassViewfinderHud(
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 1) Floating group pill ("底色" / "氛围" / "标准") — glides smoothly above frame on 1:1 & 65:24 XPan!
+        // 1) Floating group pill ("Base Tone" / "Mood" / "Standard") — glides smoothly above frame on 1:1 & 65:24 XPan!
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -835,7 +835,7 @@ fun AppleLiquidGlassViewfinderHud(
                 .padding(horizontal = 11.dp, vertical = 3.dp)
         ) {
             Text(
-                text = if (preset == AppleStylePreset.STANDARD) "标准风格" else "${preset.group} · ${preset.label}",
+                text = if (preset == AppleStylePreset.STANDARD) "Standard Style" else "${preset.group} · ${preset.label}",
                 color = Color.White.copy(alpha = 0.94f),
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium
@@ -1008,7 +1008,7 @@ fun AppleLiquidGlassLandscapeViewfinderHud(
                     .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = if (preset == AppleStylePreset.STANDARD) "标准" else preset.group,
+                    text = if (preset == AppleStylePreset.STANDARD) "Standard" else preset.group,
                     color = Color.White.copy(alpha = 0.92f),
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Medium
@@ -1457,7 +1457,7 @@ fun AppleLiquidGlassBottomDeck(
         ) {
             AppleLiquidCircleActionBtn(
                 icon = Icons.Default.Close,
-                desc = "关闭调色盘",
+                desc = "Close Palette",
                 size = 48.dp,
                 enabled = true,
                 onClick = onClose
@@ -1473,7 +1473,7 @@ fun AppleLiquidGlassBottomDeck(
 
             AppleLiquidCircleActionBtn(
                 icon = Icons.Default.Refresh,
-                desc = "重置调色盘",
+                desc = "Reset Palette",
                 size = 48.dp,
                 enabled = isModified,
                 onClick = onReset
@@ -1493,9 +1493,9 @@ fun AppleLiquidGlassBottomDeck(
             )
             Text(
                 text = if (preset == AppleStylePreset.STANDARD) {
-                    if (paletteInt > 0) "调色板 · 画面质感浓度 $paletteInt%" else "调色板 · 拖动调节风格与质感浓度"
+                    if (paletteInt > 0) "Palette · look intensity $paletteInt%" else "Palette · drag to adjust style and texture intensity"
                 } else {
-                    "调色板 · ${preset.label}风格强度 $paletteInt%"
+                    "Palette · ${preset.label} intensity $paletteInt%"
                 },
                 color = Color.White.copy(alpha = 0.52f),
                 fontSize = 10.sp,
@@ -1553,7 +1553,7 @@ fun AppleLiquidGlassLandscapeDeck(
                 onUpdatePalette = onUpdatePalette
             )
             Text(
-                text = if (preset == AppleStylePreset.STANDARD) "质感浓度 $paletteInt%" else "${preset.label}强度 $paletteInt%",
+                text = if (preset == AppleStylePreset.STANDARD) "Texture intensity $paletteInt%" else "${preset.label} intensity $paletteInt%",
                 color = Color.White.copy(alpha = 0.50f),
                 fontSize = 9.5.sp
             )
@@ -1566,7 +1566,7 @@ fun AppleLiquidGlassLandscapeDeck(
         ) {
             AppleLiquidCircleActionBtn(
                 icon = Icons.Default.Close,
-                desc = "关闭调色盘",
+                desc = "Close Palette",
                 size = 40.dp,
                 enabled = true,
                 onClick = onClose
@@ -1582,7 +1582,7 @@ fun AppleLiquidGlassLandscapeDeck(
 
             AppleLiquidCircleActionBtn(
                 icon = Icons.Default.Refresh,
-                desc = "重置调色盘",
+                desc = "Reset Palette",
                 size = 40.dp,
                 enabled = isModified,
                 onClick = onReset

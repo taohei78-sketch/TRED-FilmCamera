@@ -22,7 +22,7 @@ import kotlin.math.sqrt
  * TRED Third Flagship Color Engine: OpenDRT + darktable Color Balance RGB + Filmulator Micro-Contrast
  * + Black Pro-Mist / Gloam Optical Diffusion Engine (v2.1.0).
  *
- * Designed specifically to surpass DAZZ & Gloam in luminous clarity ("清透空气感 / 冷白皮 / 直出出片")
+ * Designed specifically to surpass DAZZ & Gloam in luminous clarity ("Airy clarity / fair skin / straight out of camera")
  * while keeping ALL 72 physical SpektraLab & Fotufilm analog stocks 100% untouched!
  *
  * Scientific foundations synthesized from leading open-source color-science projects:
@@ -37,7 +37,7 @@ object OpenDrtCameraEngine {
     private const val INV_255 = 1f / 255f
     private const val LIN_LUT_N = 4096
 
-    /** Pure no-filter / no-film direct camera stock ID ("普通原图直出"). */
+    /** Pure no-filter / no-film direct camera stock ID ("Plain Unfiltered Original"). */
     const val ORIGINAL_DIRECT_ID = "original_direct"
     const val ORIGINAL_DIRECT_UID = "drt:$ORIGINAL_DIRECT_ID"
 
@@ -60,15 +60,15 @@ object OpenDrtCameraEngine {
     }
 
     /**
-     * Optical finish presets selectable as "成片相纸 / 光学质感" for direct-shoot digital looks.
+     * Optical finish presets selectable as "Photo Paper / Optical Texture" for direct-shoot digital looks.
      */
     val FINISH_MEDIA: List<PaperMedium> = listOf(
-        PaperMedium("drt_standard", "自然通透", EngineType.OPEN_CAMERA),
-        PaperMedium("drt_mist_soft", "1/4 黑柔雾", EngineType.OPEN_CAMERA),
-        PaperMedium("drt_crisp_clear", "清澈微反差", EngineType.OPEN_CAMERA),
-        PaperMedium("drt_pastel_high", "日系轻薄高调", EngineType.OPEN_CAMERA),
-        PaperMedium("drt_warm_silk", "柔光微暖纸感", EngineType.OPEN_CAMERA),
-        PaperMedium("drt_cool_gloss", "清冷光面高反差", EngineType.OPEN_CAMERA)
+        PaperMedium("drt_standard", "Natural Clear", EngineType.OPEN_CAMERA),
+        PaperMedium("drt_mist_soft", "1/4 Black Mist", EngineType.OPEN_CAMERA),
+        PaperMedium("drt_crisp_clear", "Clear Micro-Contrast", EngineType.OPEN_CAMERA),
+        PaperMedium("drt_pastel_high", "Airy Japanese High-key", EngineType.OPEN_CAMERA),
+        PaperMedium("drt_warm_silk", "Soft Warm Paper", EngineType.OPEN_CAMERA),
+        PaperMedium("drt_cool_gloss", "Cool Glossy High Contrast", EngineType.OPEN_CAMERA)
     )
 
     data class CameraLookProfile(
@@ -110,12 +110,12 @@ object OpenDrtCameraEngine {
     )
 
     val PROFILES: List<CameraLookProfile> = listOf(
-        // ==================== 0. 普通无滤镜原图直出 (ORIGINAL_DIRECT) ====================
+        // ==================== 0. Plain unfiltered original output (ORIGINAL_DIRECT) ====================
         CameraLookProfile(
             id = ORIGINAL_DIRECT_ID,
-            name = "原图直出 · 无滤镜",
-            brand = "原图",
-            subtitle = "关闭全部胶卷与滤镜，保留手机相机纯净真实画面",
+            name = "Unfiltered Original · No Filter",
+            brand = "Original",
+            subtitle = "Turns off every film and filter, keeping the phone camera's clean true image",
             category = FilmCategory.CLEAR_AIRY,
             accentHex = 0xFFE5E7EB,
             exposureBoostEv = 0f, contrast = 1.0f, shadowLift = 0f, highlightRoll = 1.0f,
@@ -123,12 +123,12 @@ object OpenDrtCameraEngine {
             skyHueShift = 0f, skySatBoost = 0f, skyLumBoost = 0f,
             clarity = 0f, bloomAmount = 0f, vignette = 0f, defaultGrainScale = 0f
         ),
-        // ==================== 1. 清透日常系列 (CLEAR_AIRY) ====================
+        // ==================== 1. Clear everyday series (CLEAR_AIRY) ====================
         CameraLookProfile(
             id = "gloam_airy_sea",
-            name = "海盐清透",
-            brand = "清透",
-            subtitle = "淡蓝清爽色调，通透自然",
+            name = "Sea Salt Clear",
+            brand = "Clear",
+            subtitle = "Pale blue and fresh, clear and natural",
             category = FilmCategory.CLEAR_AIRY,
             accentHex = 0xFF56CCF2,
             exposureBoostEv = 0.28f, contrast = 1.03f, shadowLift = 0.055f, highlightRoll = 0.92f,
@@ -143,9 +143,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "gloam_ivory_milk",
-            name = "奶油冷白",
-            brand = "清透",
-            subtitle = "柔和透亮肤色，干净轻盈",
+            name = "Cream Cool White",
+            brand = "Clear",
+            subtitle = "Soft luminous skin tones, clean and light",
             category = FilmCategory.CLEAR_AIRY,
             accentHex = 0xFFF3ECE1,
             exposureBoostEv = 0.34f, contrast = 0.98f, shadowLift = 0.070f, highlightRoll = 0.94f,
@@ -160,9 +160,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "gloam_dewy_morning",
-            name = "晨光水感",
-            brand = "清透",
-            subtitle = "明快透亮，蓝天与绿植鲜活",
+            name = "Morning Dew",
+            brand = "Clear",
+            subtitle = "Bright and clear — vivid skies and greens",
             category = FilmCategory.CLEAR_AIRY,
             accentHex = 0xFF6EE7B7,
             exposureBoostEv = 0.24f, contrast = 1.07f, shadowLift = 0.040f, highlightRoll = 0.90f,
@@ -177,9 +177,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "gloam_peach_mist",
-            name = "柔雾蜜桃",
-            brand = "柔光",
-            subtitle = "温和黑柔雾感，粉润人像光泽",
+            name = "Soft Mist Peach",
+            brand = "Soft Glow",
+            subtitle = "Gentle black-mist softness with a rosy portrait glow",
             category = FilmCategory.CLEAR_AIRY,
             accentHex = 0xFFFF9A9E,
             exposureBoostEv = 0.26f, contrast = 1.01f, shadowLift = 0.060f, highlightRoll = 0.92f,
@@ -194,9 +194,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "gloam_tokyo_clear",
-            name = "东京日和",
-            brand = "清透",
-            subtitle = "轻淡青蓝色调，安静日系街景",
+            name = "Tokyo Daylight",
+            brand = "Clear",
+            subtitle = "Light cyan-blue tones for a calm Japanese street scene",
             category = FilmCategory.CLEAR_AIRY,
             accentHex = 0xFF7DD3FC,
             exposureBoostEv = 0.30f, contrast = 1.00f, shadowLift = 0.065f, highlightRoll = 0.93f,
@@ -211,9 +211,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "gloam_glass_cyan",
-            name = "极光透蓝",
-            brand = "清冷",
-            subtitle = "清冷通透质感，适合海景与建筑",
+            name = "Aurora Blue",
+            brand = "Cool",
+            subtitle = "Cool, clear look — good for seascapes and architecture",
             category = FilmCategory.CLEAR_AIRY,
             accentHex = 0xFF38BDF8,
             exposureBoostEv = 0.20f, contrast = 1.10f, shadowLift = 0.035f, highlightRoll = 0.89f,
@@ -227,12 +227,12 @@ object OpenDrtCameraEngine {
             vignette = 0.06f, defaultGrainScale = 0.22f
         ),
 
-        // ==================== 2. 经典便携与复古数码系列 (RETRO_CAM) ====================
+        // ==================== 2. Classic compact and retro digital series (RETRO_CAM) ====================
         CameraLookProfile(
             id = "dazz_classic_u",
-            name = "经典暖调 U",
-            brand = "日常",
-            subtitle = "通透微暖色彩，日常随拍百搭",
+            name = "Classic Warm Tone U",
+            brand = "Everyday",
+            subtitle = "Clear, slightly warm color that works for everyday shots",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFF59E0B,
             exposureBoostEv = 0.22f, contrast = 1.09f, shadowLift = 0.038f, highlightRoll = 0.88f,
@@ -247,9 +247,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "dazz_cpm35",
-            name = "街拍 35mm",
-            brand = "街拍",
-            subtitle = "色彩明快干净，高光柔和顺滑",
+            name = "Street 35mm",
+            brand = "Street",
+            subtitle = "Bright, clean color with soft smooth highlights",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFFB923C,
             exposureBoostEv = 0.20f, contrast = 1.11f, shadowLift = 0.032f, highlightRoll = 0.87f,
@@ -264,9 +264,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "ccd_sony_2006",
-            name = "冷调 CCD 2006",
+            name = "Cool CCD 2006",
             brand = "CCD",
-            subtitle = "千禧复古卡片色，冷青闪光质感",
+            subtitle = "Y2K compact color with a cool cyan flash feel",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFF60A5FA,
             exposureBoostEv = 0.24f, contrast = 1.14f, shadowLift = 0.026f, highlightRoll = 0.93f,
@@ -281,9 +281,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "ccd_canon_ixus",
-            name = "暖粉 CCD IXUS",
+            name = "Warm Pink CCD IXUS",
             brand = "CCD",
-            subtitle = "暖甜粉润人像，复古卡片机色彩",
+            subtitle = "Warm sweet rosy portraits with compact-camera color",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFF472B6,
             exposureBoostEv = 0.25f, contrast = 1.08f, shadowLift = 0.036f, highlightRoll = 0.91f,
@@ -298,9 +298,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "ricoh_grd_positive",
-            name = "理光正片 GRD",
-            brand = "理光",
-            subtitle = "黑位沉稳，红蓝鲜明浓郁",
+            name = "Ricoh Positive GRD",
+            brand = "Ricoh",
+            subtitle = "Deep blacks with rich vivid reds and blues",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFE11D48,
             exposureBoostEv = 0.12f, contrast = 1.22f, shadowLift = 0.008f, highlightRoll = 0.84f,
@@ -315,9 +315,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "ricoh_gr_negative",
-            name = "理光负片 GR",
-            brand = "理光",
-            subtitle = "柔和低反差，自然清淡的街拍风格",
+            name = "Ricoh Negative GR",
+            brand = "Ricoh",
+            subtitle = "Soft low contrast, natural understated street style",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFF94A3B8,
             exposureBoostEv = 0.22f, contrast = 1.00f, shadowLift = 0.052f, highlightRoll = 0.90f,
@@ -332,9 +332,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "dazz_fqs_green",
-            name = "夏日青绿 FQS",
-            brand = "清新",
-            subtitle = "清爽青绿与明亮肤色，适合户外与校园",
+            name = "Summer Green FQS",
+            brand = "Fresh",
+            subtitle = "Crisp greens and bright skin tones — good for outdoors and campus",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFF34D399,
             exposureBoostEv = 0.24f, contrast = 1.07f, shadowLift = 0.044f, highlightRoll = 0.90f,
@@ -349,9 +349,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "dazz_d_classic",
-            name = "明快暖阳 D",
-            brand = "日常",
-            subtitle = "明朗暖金光线，色彩扎实通透",
+            name = "Bright Sun D",
+            brand = "Everyday",
+            subtitle = "Bright warm golden light with solid, clear color",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFFBBF24,
             exposureBoostEv = 0.22f, contrast = 1.12f, shadowLift = 0.030f, highlightRoll = 0.88f,
@@ -366,9 +366,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "dazz_inst_clear",
-            name = "清透拍立得",
-            brand = "拍立得",
-            subtitle = "轻快高调奶油白，暗部略带淡青",
+            name = "Clear Instant",
+            brand = "Instant",
+            subtitle = "Light high-key creamy white with a hint of cyan in the shadows",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFF9A8D4,
             exposureBoostEv = 0.30f, contrast = 1.04f, shadowLift = 0.065f, highlightRoll = 0.93f,
@@ -383,9 +383,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "leica_chrome",
-            name = "徕卡德味 Chrome",
-            brand = "徕卡",
-            subtitle = "微反差立体感，红蓝厚重润泽",
+            name = "Leica German Chrome",
+            brand = "Leica",
+            subtitle = "Micro-contrast depth with rich, lush reds and blues",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFDC2626,
             exposureBoostEv = 0.14f, contrast = 1.18f, shadowLift = 0.016f, highlightRoll = 0.86f,
@@ -400,9 +400,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "leica_eternal",
-            name = "徕卡纪实 Eternal",
-            brand = "徕卡",
-            subtitle = "干净耐看，色彩克制真实",
+            name = "Leica Documentary Eternal",
+            brand = "Leica",
+            subtitle = "Clean and timeless with restrained, true color",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFEF4444,
             exposureBoostEv = 0.18f, contrast = 1.10f, shadowLift = 0.032f, highlightRoll = 0.89f,
@@ -417,9 +417,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "hasselblad_hncs",
-            name = "哈苏自然色",
-            brand = "哈苏",
-            subtitle = "自然柔和肤色，中画幅细腻层次",
+            name = "Hasselblad Natural Color",
+            brand = "Hasselblad",
+            subtitle = "Natural soft skin tones with fine medium-format gradation",
             category = FilmCategory.RETRO_CAM,
             accentHex = 0xFFF97316,
             exposureBoostEv = 0.20f, contrast = 1.08f, shadowLift = 0.036f, highlightRoll = 0.90f,
@@ -433,12 +433,12 @@ object OpenDrtCameraEngine {
             vignette = 0.07f, defaultGrainScale = 0.18f
         ),
 
-        // ==================== 3. 富士色彩系列 (FUJI_SIM) ====================
+        // ==================== 3. Fuji color series (FUJI_SIM) ====================
         CameraLookProfile(
             id = "fuji_classic_neg",
-            name = "富士经典负片 NC",
-            brand = "富士",
-            subtitle = "微青阴影配红铜高光，街拍氛围",
+            name = "Fuji Classic Negative NC",
+            brand = "Fuji",
+            subtitle = "Subtle cyan shadows with copper highlights — street mood",
             category = FilmCategory.FUJI_SIM,
             accentHex = 0xFF10B981,
             exposureBoostEv = 0.20f, contrast = 1.15f, shadowLift = 0.028f, highlightRoll = 0.87f,
@@ -453,9 +453,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "fuji_classic_chrome",
-            name = "富士经典正片 CC",
-            brand = "富士",
-            subtitle = "克制低饱和，干净清冷的纪实感",
+            name = "Fuji Classic Chrome CC",
+            brand = "Fuji",
+            subtitle = "Restrained low saturation, clean cool documentary feel",
             category = FilmCategory.FUJI_SIM,
             accentHex = 0xFF38BDF8,
             exposureBoostEv = 0.22f, contrast = 1.12f, shadowLift = 0.034f, highlightRoll = 0.89f,
@@ -470,9 +470,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "fuji_reala_ace",
-            name = "富士真实王牌 Reala",
-            brand = "富士",
-            subtitle = "清澈真实，明暗过渡干净利落",
+            name = "Fuji True Ace Reala",
+            brand = "Fuji",
+            subtitle = "Clear and true with crisp light-to-dark transitions",
             category = FilmCategory.FUJI_SIM,
             accentHex = 0xFF22C55E,
             exposureBoostEv = 0.22f, contrast = 1.09f, shadowLift = 0.036f, highlightRoll = 0.91f,
@@ -487,9 +487,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "fuji_nostalgic_neg",
-            name = "富士怀旧负片 NN",
-            brand = "富士",
-            subtitle = "琥珀暖调高光，温润复古质感",
+            name = "Fuji Nostalgic Negative NN",
+            brand = "Fuji",
+            subtitle = "Amber warm highlights with a gentle vintage feel",
             category = FilmCategory.FUJI_SIM,
             accentHex = 0xFFD97706,
             exposureBoostEv = 0.22f, contrast = 1.07f, shadowLift = 0.042f, highlightRoll = 0.89f,
@@ -504,9 +504,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "fuji_astia_soft",
-            name = "富士柔和人像 Astia",
-            brand = "富士",
-            subtitle = "柔和粉白肤色，室内外人像自然",
+            name = "Fuji Soft Portrait Astia",
+            brand = "Fuji",
+            subtitle = "Soft pink-white skin tones, natural indoors and out",
             category = FilmCategory.FUJI_SIM,
             accentHex = 0xFFFB7185,
             exposureBoostEv = 0.26f, contrast = 1.04f, shadowLift = 0.050f, highlightRoll = 0.92f,
@@ -521,9 +521,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "fuji_pro_neg_hi",
-            name = "富士清透人像 Pro Neg",
-            brand = "富士",
-            subtitle = "微反差人像色调，阴影干净立体",
+            name = "Fuji Clear Portrait Pro Neg",
+            brand = "Fuji",
+            subtitle = "Micro-contrast portrait tones with clean, dimensional shadows",
             category = FilmCategory.FUJI_SIM,
             accentHex = 0xFF818CF8,
             exposureBoostEv = 0.24f, contrast = 1.08f, shadowLift = 0.044f, highlightRoll = 0.91f,
@@ -538,9 +538,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "fuji_velvia_vivid",
-            name = "富士鲜艳风光 Velvia",
-            brand = "富士",
-            subtitle = "饱满鲜明，适合蓝天、花草与风光",
+            name = "Fuji Vivid Landscape Velvia",
+            brand = "Fuji",
+            subtitle = "Full and vivid — great for blue sky, flowers and landscapes",
             category = FilmCategory.FUJI_SIM,
             accentHex = 0xFFA855F7,
             exposureBoostEv = 0.16f, contrast = 1.16f, shadowLift = 0.022f, highlightRoll = 0.87f,
@@ -555,9 +555,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "fuji_acros_silver",
-            name = "富士精锐黑白 Acros",
-            brand = "富士",
-            subtitle = "银白高光配细腻灰阶，层次分明",
+            name = "Fuji Sharp B&W Acros",
+            brand = "Fuji",
+            subtitle = "Silvery highlights with fine gradations and clear separation",
             category = FilmCategory.FUJI_SIM,
             accentHex = 0xFFE2E8F0,
             isMono = true,
@@ -567,12 +567,12 @@ object OpenDrtCameraEngine {
             vignette = 0.12f, defaultGrainScale = 0.45f
         ),
 
-        // ==================== 4. 电影光影与夜景系列 (CINE_MOOD) ====================
+        // ==================== 4. Cinematic light and night series (CINE_MOOD) ====================
         CameraLookProfile(
             id = "cine_hk_97",
-            name = "港风霓虹 97",
-            brand = "电影",
-            subtitle = "青绿阴影与暖红灯光，复古夜色",
+            name = "Hong Kong Neon 97",
+            brand = "Cine",
+            subtitle = "Cyan-green shadows with warm red lights — retro night mood",
             category = FilmCategory.CINE_MOOD,
             accentHex = 0xFF14B8A6,
             exposureBoostEv = 0.16f, contrast = 1.16f, shadowLift = 0.028f, highlightRoll = 0.86f,
@@ -587,9 +587,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "cine_teal_orange",
-            name = "青橙电影感",
-            brand = "电影",
-            subtitle = "冷青暗部与暖橙高光，经典银幕色调",
+            name = "Teal & Orange Cine",
+            brand = "Cine",
+            subtitle = "Cool teal shadows with warm orange highlights — classic screen grade",
             category = FilmCategory.CINE_MOOD,
             accentHex = 0xFF06B6D4,
             exposureBoostEv = 0.18f, contrast = 1.15f, shadowLift = 0.026f, highlightRoll = 0.87f,
@@ -604,9 +604,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "cine_golden_sunset",
-            name = "落日熔金",
-            brand = "光影",
-            subtitle = "金橘暖霞伴轻柔漫射，适合傍晚逆光",
+            name = "Molten Sunset",
+            brand = "Light",
+            subtitle = "Golden-orange glow with soft diffusion — good for evening backlight",
             category = FilmCategory.CINE_MOOD,
             accentHex = 0xFFFB923C,
             exposureBoostEv = 0.22f, contrast = 1.10f, shadowLift = 0.042f, highlightRoll = 0.89f,
@@ -621,9 +621,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "cine_blue_hour",
-            name = "蓝调时刻",
-            brand = "光影",
-            subtitle = "深邃宝蓝夜空与暖黄街灯冷暖对比",
+            name = "Blue Hour",
+            brand = "Light",
+            subtitle = "Deep sapphire night sky against warm yellow street lights",
             category = FilmCategory.CINE_MOOD,
             accentHex = 0xFF3B82F6,
             exposureBoostEv = 0.18f, contrast = 1.14f, shadowLift = 0.028f, highlightRoll = 0.88f,
@@ -638,9 +638,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "cine_black_mist",
-            name = "黑柔滤镜 1/4",
-            brand = "柔光",
-            subtitle = "保持自然发色，仅叠加柔和灯光光晕",
+            name = "Black Mist Filter 1/4",
+            brand = "Soft Glow",
+            subtitle = "Keeps natural hair color, only adds a soft light halation",
             category = FilmCategory.CINE_MOOD,
             accentHex = 0xFFE9D5FF,
             exposureBoostEv = 0.24f, contrast = 1.04f, shadowLift = 0.050f, highlightRoll = 0.93f,
@@ -654,9 +654,9 @@ object OpenDrtCameraEngine {
         ),
         CameraLookProfile(
             id = "cine_moriyama_bw",
-            name = "森山高反差黑白",
-            brand = "街拍",
-            subtitle = "粗颗粒强对比黑白，利落街头张力",
+            name = "Moriyama High-Contrast B&W",
+            brand = "Street",
+            subtitle = "Coarse-grain high-contrast B&W with crisp street tension",
             category = FilmCategory.CINE_MOOD,
             accentHex = 0xFFCBD5E1,
             isMono = true,

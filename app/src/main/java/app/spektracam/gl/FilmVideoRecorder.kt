@@ -279,23 +279,23 @@ class FilmVideoRecorder(
             return runCatching {
                 val hevc = findBestHardwareEncoder(MediaFormat.MIMETYPE_VIDEO_HEVC)
                 val avc = findBestHardwareEncoder(MediaFormat.MIMETYPE_VIDEO_AVC)
-                val primary = hevc ?: avc ?: return "未检测到硬件视频编码器"
+                val primary = hevc ?: avc ?: return "No hardware video encoder detected"
                 val mime = if (hevc != null) MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
                 val caps = primary.getCapabilitiesForType(mime)?.videoCapabilities
-                    ?: return "编码器 ${primary.name}"
+                    ?: return "Encoder ${primary.name}"
                 val ok4k60 = caps.areSizeAndRateSupported(3840, 2160, 60.0)
                 val ok4k30 = caps.areSizeAndRateSupported(3840, 2160, 30.0)
                 val ok1080p60 = caps.areSizeAndRateSupported(1920, 1080, 60.0)
                 val tier = when {
-                    ok4k60 -> "最高支持 4K 60帧"
-                    ok4k30 -> "最高支持 4K 30帧 / 1080P ${if (ok1080p60) "60帧" else "30帧"}"
-                    ok1080p60 -> "最高支持 1080P 60帧"
-                    else -> "最高支持 1080P 30帧"
+                    ok4k60 -> "Up to 4K 60fps"
+                    ok4k30 -> "Up to 4K 30fps / 1080P ${if (ok1080p60) "60fps" else "30fps"}"
+                    ok1080p60 -> "Up to 1080P 60fps"
+                    else -> "Up to 1080P 30fps"
                 }
                 val codecTag = if (hevc != null) "HEVC(H.265)" else "AVC(H.264)"
                 val maxMbps = (caps.bitrateRange.upper / 1_000_000).coerceAtMost(300)
-                "$tier · $codecTag · 上限 ${maxMbps}Mbps (${primary.name})"
-            }.getOrDefault("硬件视频能力检测失败")
+                "$tier · $codecTag · limit ${maxMbps}Mbps (${primary.name})"
+            }.getOrDefault("Hardware video capability probe failed")
         }
     }
 

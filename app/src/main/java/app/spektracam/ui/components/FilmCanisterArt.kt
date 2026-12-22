@@ -132,7 +132,7 @@ object FilmLiveryRegistry {
                     labelInk = Color(0xFFF3F5F8),
                     bandInk = Color(0xFF121418),
                     brandCode = "CAMERA",
-                    shortTitle = "原图",
+                    shortTitle = "Original",
                     isoCode = "0",
                     isCinemaRoll = false,
                     isOpticalLens = false

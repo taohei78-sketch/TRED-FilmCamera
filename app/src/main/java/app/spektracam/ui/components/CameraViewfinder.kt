@@ -848,7 +848,7 @@ fun CameraViewfinder(
                         modifier = Modifier.size(11.dp)
                     )
                     Text(
-                        text = "AE/AF LOCK · 点此解锁",
+                        text = "AE/AF LOCK · tap to unlock",
                         color = Color.Black,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -857,7 +857,7 @@ fun CameraViewfinder(
                 }
             }
 
-            // Whisper-quiet "原图" / "胶片" corner badges when Live Half-Screen Split Compare is active
+            // Whisper-quiet "Original" / "Film" corner badges when Live Half-Screen Split Compare is active
             if (splitCompareEnabled) {
                 Box(
                     modifier = Modifier
@@ -873,7 +873,7 @@ fun CameraViewfinder(
                         .background(Color(0x8808080A))
                         .padding(horizontal = 7.dp, vertical = 2.5.dp)
                 ) {
-                    Text("原图", color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                    Text("Original", color = Color.White.copy(alpha = 0.88f), fontSize = 10.sp, fontWeight = FontWeight.Medium)
                 }
                 Box(
                     modifier = Modifier
@@ -890,7 +890,7 @@ fun CameraViewfinder(
                         .border(0.5.dp, Color(0xFFE8B84B).copy(alpha = 0.55f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 7.dp, vertical = 2.5.dp)
                 ) {
-                    Text("胶片", color = Color(0xFFE8B84B), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Film", color = Color(0xFFE8B84B), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -907,7 +907,7 @@ fun CameraViewfinder(
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "曝光 %+.1f EV".format(evStops),
+                        text = "Exposure %+.1f EV".format(evStops),
                         color = Color(0xFFF6C21A),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace
@@ -928,7 +928,7 @@ fun CameraViewfinder(
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = "换卷显影中...",
+                        text = "Switching film and developing...",
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace
@@ -996,7 +996,7 @@ fun CameraViewfinder(
                             .clickable(onClick = onCancelTimerCountdown)
                             .padding(horizontal = 14.dp, vertical = 5.dp)
                     ) {
-                        Text("取消倒计时", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        Text("Cancel Countdown", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                     }
                 }
             }

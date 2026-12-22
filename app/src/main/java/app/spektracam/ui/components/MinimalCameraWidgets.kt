@@ -175,7 +175,7 @@ fun DoubleExposureEmblem(
 
 /**
  * Apple Camera / Leica-style Fluid Sliding Mode Dial:
- * - Centered order: [视频] · [照片 (center default)] · [实况]
+ * - Centered order: [Video] · [Photo (center default)] · [Live]
  * - Smooth spring-physics glide when tapping OR swiping left/right across the dial!
  * - Neighboring modes gently recess in alpha & scale near the edges — clean & unobtrusive,
  *   while unmistakably signaling Live Photo & Video switching with tactile haptic clicks.
@@ -599,7 +599,7 @@ fun LiveDurationTopPill(
         )
         Icon(
             imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-            contentDescription = "选择实况时长",
+            contentDescription = "Choose Live Photo Duration",
             tint = fg.copy(alpha = 0.85f),
             modifier = Modifier.size(14.dp)
         )
@@ -770,11 +770,11 @@ fun KelvinColorTempBar(
     var lastDetentZero by remember { mutableStateOf(abs(warmth) < 0.04f) }
     val kelvin = (5500f + warmth.coerceIn(-1f, 1f) * 3000f).roundToInt()
     val kelvinDesc = when {
-        kelvin <= 3600 -> "极冷"
-        kelvin <= 4700 -> "冷白"
-        kelvin <= 5900 -> "标准"
-        kelvin <= 7100 -> "暖阳"
-        else -> "落日"
+        kelvin <= 3600 -> "Very Cool"
+        kelvin <= 4700 -> "Cool White"
+        kelvin <= 5900 -> "Standard"
+        kelvin <= 7100 -> "Warm Sun"
+        else -> "Sunset"
     }
     val kelvinBadgeColor by animateColorAsState(
         targetValue = when {
@@ -800,10 +800,10 @@ fun KelvinColorTempBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             val presets = listOf(
-                Triple("冷白 4200K", -0.43f, Color(0xFF7DD3FC)),
-                Triple("标准 5500K", 0.0f, Color.White),
-                Triple("暖阳 6500K", 0.33f, Color(0xFFFDE68A)),
-                Triple("落日 7800K", 0.77f, Color(0xFFFB923C))
+                Triple("Cool White 4200K", -0.43f, Color(0xFF7DD3FC)),
+                Triple("Standard 5500K", 0.0f, Color.White),
+                Triple("Warm Sun 6500K", 0.33f, Color(0xFFFDE68A)),
+                Triple("Sunset 7800K", 0.77f, Color(0xFFFB923C))
             )
             presets.forEach { (label, wVal, accent) ->
                 val sel = !editingTint && abs(warmth - wVal) < 0.08f
@@ -834,7 +834,7 @@ fun KelvinColorTempBar(
                     .padding(horizontal = 8.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = if (editingTint) "色调 绿/品" else "色调",
+                    text = if (editingTint) "Tint Green/Magenta" else "Tone",
                     color = if (editingTint) Color.White else Color.White.copy(alpha = 0.8f),
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold
@@ -863,7 +863,7 @@ fun KelvinColorTempBar(
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "重置色温", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Reset White Balance", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(14.dp))
             }
 
             Box(
@@ -917,8 +917,8 @@ fun KelvinColorTempBar(
 /**
  * Compact translucent HUD pill at top-left of viewfinder for Double Exposure workflow:
  * - Off: discrete circular twin-circle toggle icon
- * - Step 1/2: "重曝 1/2" + "相册选①" (System Album Picker!) + "双图合成" (2-Photo Studio!) + exit
- * - Step 2/2: "重曝 2/2" + horizontal flip + retake 1st + exit
+ * - Step 1/2: "Double Exp 1/2" + "Pick ① from Gallery" (System Album Picker!) + "Merge Two Photos" (2-Photo Studio!) + exit
+ * - Step 2/2: "Double Exp 2/2" + horizontal flip + retake 1st + exit
  */
 @Composable
 fun DoubleExposureHudPill(
@@ -965,7 +965,7 @@ fun DoubleExposureHudPill(
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = if (state.hasFirstFrame) "重曝 2/2" else "重曝 1/2",
+                text = if (state.hasFirstFrame) "Double Exp 2/2" else "Double Exp 1/2",
                 color = if (state.hasFirstFrame) CamColors.KodakAmber else Color.White,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
@@ -985,8 +985,8 @@ fun DoubleExposureHudPill(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Icon(Icons.Default.PhotoLibrary, contentDescription = "相册选①", tint = Color.White, modifier = Modifier.size(11.dp))
-                    Text("相册①", color = Color.White, fontSize = 9.5.sp)
+                    Icon(Icons.Default.PhotoLibrary, contentDescription = "Pick ① from Gallery", tint = Color.White, modifier = Modifier.size(11.dp))
+                    Text("Gallery ①", color = Color.White, fontSize = 9.5.sp)
                 }
                 Row(
                     modifier = Modifier
@@ -1000,8 +1000,8 @@ fun DoubleExposureHudPill(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = "双图合成", tint = CamColors.KodakAmber, modifier = Modifier.size(11.dp))
-                    Text("双图", color = CamColors.KodakAmber, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
+                    Icon(Icons.Default.AutoAwesome, contentDescription = "Merge Two Photos", tint = CamColors.KodakAmber, modifier = Modifier.size(11.dp))
+                    Text("Two Photos", color = CamColors.KodakAmber, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             } else {
                 Box(
@@ -1017,7 +1017,7 @@ fun DoubleExposureHudPill(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Flip,
-                        contentDescription = "镜像翻转底片①",
+                        contentDescription = "Mirror negative ①",
                         tint = if (state.flipFirstHorizontal) Color.Black else Color.White,
                         modifier = Modifier.size(13.dp)
                     )
@@ -1033,7 +1033,7 @@ fun DoubleExposureHudPill(
                         .padding(4.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Refresh, contentDescription = "重拍第1张", tint = Color.White, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Default.Refresh, contentDescription = "Retake frame 1", tint = Color.White, modifier = Modifier.size(13.dp))
                 }
             }
 
@@ -1048,7 +1048,7 @@ fun DoubleExposureHudPill(
                     .padding(3.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Default.Close, contentDescription = "退出重曝", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(12.dp))
+                Icon(Icons.Default.Close, contentDescription = "Exit Double Exposure", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(12.dp))
             }
         }
     }
@@ -1201,8 +1201,8 @@ fun MillimeterFocalBar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Icon(Icons.Default.CropFree, contentDescription = "关闭亮线框", tint = Color.Black, modifier = Modifier.size(12.dp))
-                        Text("退出线框", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.CropFree, contentDescription = "Hide Frameline", tint = Color.Black, modifier = Modifier.size(12.dp))
+                        Text("Close Frameline", color = Color.Black, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 quickStops.forEach { mm ->
@@ -1295,7 +1295,7 @@ fun MillimeterFocalBar(
 
     // Clean Airy Focal Row:
     // - Left/Center: uncluttered horizontally scrollable millimeter pills (long-press any focal pill to open Leica scroll-wheel ruler!)
-    // - Right: dedicated Rangefinder Bright-Line Frameline ("[框]") toggle cleanly spaced outside the pill capsule!
+    // - Right: dedicated Rangefinder Bright-Line Frameline ("[F]") toggle cleanly spaced outside the pill capsule!
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -1346,12 +1346,12 @@ fun MillimeterFocalBar(
             ) {
                 Icon(
                     imageVector = Icons.Default.CropFree,
-                    contentDescription = "焦段取景框",
+                    contentDescription = "Focal Frameline",
                     tint = Color.White.copy(alpha = 0.90f),
                     modifier = Modifier.size(13.5.dp)
                 )
                 Text(
-                    text = "框",
+                    text = "F",
                     color = Color.White.copy(alpha = 0.90f),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Medium
@@ -1447,7 +1447,7 @@ private fun ContinuousFocalRulerBar(
         ) {
             Icon(
                 imageVector = Icons.Default.Close,
-                contentDescription = "返回档位",
+                contentDescription = "Back to Tiers",
                 tint = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(15.dp)
             )
@@ -1717,7 +1717,7 @@ fun MinimalSingleSliderBar(
                     .clickable(onClick = onReset),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "重置", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "Reset", tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
             }
 
             if (showAutoButton && onToggleAuto != null) {
@@ -1872,7 +1872,7 @@ fun UiStyleSwitchPill(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    val nextLabel = if (currentStyle == CameraUiStyle.RANGEFINDER) "复古" else "极简"
+    val nextLabel = if (currentStyle == CameraUiStyle.RANGEFINDER) "Retro" else "Minimal"
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -1993,9 +1993,9 @@ fun VideoSpecQuickPill(
 private data class QqGroupInfo(val label: String, val number: String)
 
 private val TRED_QQ_GROUPS = listOf(
-    QqGroupInfo("交流群 ①", "1138185619"),
-    QqGroupInfo("交流群 ②", "1127530631"),
-    QqGroupInfo("交流群 ③", "1130870372")
+    QqGroupInfo("QQ Group ①", "1138185619"),
+    QqGroupInfo("QQ Group ②", "1127530631"),
+    QqGroupInfo("QQ Group ③", "1130870372")
 )
 
 /**
@@ -2139,7 +2139,7 @@ fun QuickSettingsSheet(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("设置", color = Color(0xFFF5F5F7), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Settings", color = Color(0xFFF5F5F7), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = "TRED ${BuildConfig.VERSION_NAME}",
                         color = Color(0xFF707076),
@@ -2159,7 +2159,7 @@ fun QuickSettingsSheet(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭设置", tint = Color(0xFFD0D0D8), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Close, contentDescription = "Close Settings", tint = Color(0xFFD0D0D8), modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -2170,47 +2170,47 @@ fun QuickSettingsSheet(
                 contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                // 1. 拍摄与构图
+                // 1. Capture & Framing
                 item(key = "sec_shoot") {
-                    SettingsSection(title = "拍摄与构图") {
+                    SettingsSection(title = "Capture & Framing") {
                 SettingsSwitchRow(
-                    title = "RAW 无损底片",
-                    subtitle = if (recipe.captureMode == CapturePipelineMode.SPECTRAL_RAW) "胶片优先保留 RAW 底片" else "使用 JPEG 轻量出片",
+                    title = "RAW Lossless Negative",
+                    subtitle = if (recipe.captureMode == CapturePipelineMode.SPECTRAL_RAW) "Prefer RAW negative for film" else "Use lightweight JPEG output",
                     checked = recipe.captureMode == CapturePipelineMode.SPECTRAL_RAW,
                     onCheckedChange = { onToggleCaptureMode() }
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "高光保护 (A)",
-                    subtitle = "大光比下自动兼顾亮部与暗部",
+                    title = "Highlight Protect (A)",
+                    subtitle = "Balances highlights and shadows in high-contrast scenes",
                     checked = recipe.smartExposureEnabled,
                     onCheckedChange = { onToggleSmartExposure() }
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "照片位置信息",
-                    subtitle = if (locationTagEnabled) "已开启 · 拍摄的照片与视频写入地点，相册可显示城市位置" else "默认关闭 · 开启后为拍摄的照片与视频写入地理位置",
+                    title = "Photo Location",
+                    subtitle = if (locationTagEnabled) "On · photos and videos record their location so the gallery can show the city" else "Off by default · when on, photos and videos get a location tag",
                     checked = locationTagEnabled,
                     onCheckedChange = { onToggleLocationTag() }
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "实时直方图",
-                    subtitle = "在取景画面左下角显示亮度与 RGB 分布",
+                    title = "Live Histogram",
+                    subtitle = "Shows luminance and RGB distribution at the bottom left of the viewfinder",
                     checked = histogramEnabled,
                     onCheckedChange = { onToggleHistogram() }
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "电子水平仪",
-                    subtitle = "取景器居中极细水平线，水平时亮起金色并轻震",
+                    title = "Electronic Level",
+                    subtitle = "A hairline level in the centre of the viewfinder that turns gold and ticks when level",
                     checked = horizonLevelEnabled,
                     onCheckedChange = { onToggleHorizonLevel() }
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "半屏实时分屏对比",
-                    subtitle = "左原图 / 右胶片实时预览，可拖拽中间滑杆对比色彩差异",
+                    title = "Half-screen Live Split Compare",
+                    subtitle = "Live preview with original left / film right; drag the centre handle to compare color",
                     checked = splitCompareEnabled,
                     onCheckedChange = { onToggleSplitCompare() }
                 )
@@ -2223,8 +2223,8 @@ fun QuickSettingsSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("定时自拍", color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
-                        Text("延迟快门倒计时，适合合影与三脚架慢门", color = Color(0xFF7D7D86), fontSize = 11.sp)
+                        Text("Self-Timer", color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
+                        Text("Delayed shutter countdown — good for group shots and tripod long exposures", color = Color(0xFF7D7D86), fontSize = 11.sp)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         ShutterTimerOption.entries.forEach { opt ->
@@ -2252,15 +2252,15 @@ fun QuickSettingsSheet(
                 }
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "焦段取景框",
-                    subtitle = "广角画面内显示 28–85mm 构图白框",
+                    title = "Focal Frameline",
+                    subtitle = "Shows a 28–85mm composition frameline in the wide view",
                     checked = framelineEnabled,
                     onCheckedChange = { onToggleFrameline() }
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "双重曝光",
-                    subtitle = "连拍两张叠影，或点下方进入双图工坊",
+                    title = "Double Exposure",
+                    subtitle = "Shoot two overlapping frames, or tap below to open the Two-Photo Studio",
                     checked = doubleExposureEnabled,
                     onCheckedChange = {
                         onToggleDoubleExposure()
@@ -2269,8 +2269,8 @@ fun QuickSettingsSheet(
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "双图重曝工坊",
-                    trailingValue = "相册选两张",
+                    title = "Double Exposure Studio",
+                    trailingValue = "Pick two from Gallery",
                     onClick = {
                         onDismiss()
                         onOpenDoubleExposureStudio()
@@ -2279,12 +2279,12 @@ fun QuickSettingsSheet(
                     }
                 }
 
-                // 2. 边框、水印与辅助
+                // 2. Borders, watermark and tools
                 item(key = "sec_border") {
-                    SettingsSection(title = "边框与辅助") {
+                    SettingsSection(title = "Borders & Tools") {
                 SettingsSwitchRow(
-                    title = "自动画廊白框",
-                    subtitle = "按当前画幅比例自动留白",
+                    title = "Auto Gallery White Border",
+                    subtitle = "Adds a margin automatically for the current aspect ratio",
                     checked = recipe.whiteBorderEnabled,
                     onCheckedChange = { onToggleWhiteBorder() }
                 )
@@ -2296,8 +2296,8 @@ fun QuickSettingsSheet(
                     Column {
                         SettingsHairline()
                         SettingsSwitchRow(
-                            title = "白框底部 EXIF 胶片铭牌",
-                            subtitle = "底部极细字体印制自定义署名、胶卷名与拍摄参数",
+                            title = "White border bottom EXIF film plate",
+                            subtitle = "Prints your credit, the film name and shooting settings at the bottom in a very fine face",
                             checked = recipe.whiteBorderExifEnabled,
                             onCheckedChange = { onToggleWhiteBorderExif() }
                         )
@@ -2317,7 +2317,7 @@ fun QuickSettingsSheet(
                 }
                 SettingsHairline()
                 SettingsExpandableRow(
-                    title = "胶片黑边（13 款 1:1 复原）",
+                    title = "Film Borders (13 1:1 recreations)",
                     trailingValue = recipe.activeRebateStyle.shortLabel,
                     expanded = expandRebate,
                     onClick = { expandRebate = !expandRebate }
@@ -2384,21 +2384,21 @@ fun QuickSettingsSheet(
                 }
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "构图九宫格",
-                    subtitle = "在取景画面叠加三分参考线",
+                    title = "Composition Grid",
+                    subtitle = "Overlays rule-of-thirds guides on the viewfinder",
                     checked = showGrid,
                     onCheckedChange = { onToggleGrid() }
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "日期水印",
+                    title = "Date Stamp",
                     trailingValue = recipe.dateStampStyle.label,
                     onClick = onCycleDateStamp
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "暗房配方与预设",
-                    trailingValue = "调整参数",
+                    title = "Darkroom Recipe & Presets",
+                    trailingValue = "Adjust Settings",
                     onClick = {
                         onDismiss()
                         onOpenRecipe()
@@ -2407,12 +2407,12 @@ fun QuickSettingsSheet(
                     }
                 }
 
-                // 3. 声音、视频与界面（平滑折叠展开）
+                // 3. Sound, video and interface (smooth expand/collapse)
                 item(key = "sec_pref") {
-                    SettingsSection(title = "相机偏好") {
+                    SettingsSection(title = "Camera Preferences") {
                 // Collapsible Shutter Sound Selector
                 SettingsExpandableRow(
-                    title = "快门声音",
+                    title = "Shutter Sound",
                     trailingValue = shutterSoundProfile.label,
                     expanded = expandShutter,
                     onClick = { expandShutter = !expandShutter }
@@ -2469,7 +2469,7 @@ fun QuickSettingsSheet(
                             }
                         }
                         Text(
-                            text = "${shutterSoundProfile.subtitle}（点按试听，支持音量键快门）",
+                            text = "${shutterSoundProfile.subtitle} (tap to preview, volume-key shutter supported)",
                             color = Color(0xFF7A7A82),
                             fontSize = 10.5.sp
                         )
@@ -2485,8 +2485,8 @@ fun QuickSettingsSheet(
                     customMbps = videoBitrateSettings.customMbps
                 ) / 1_000_000).coerceAtMost(videoBitrateSettings.maxHardwareMbps)
                 SettingsExpandableRow(
-                    title = "视频规格与码率",
-                    trailingValue = "${videoBitrateSettings.codecFormat.shortLabel} · ${videoResolution.label} · ${videoFrameRate.shortLabel}帧 · ${effBitrateMbps}M",
+                    title = "Video Specs & Bitrate",
+                    trailingValue = "${videoBitrateSettings.codecFormat.shortLabel} · ${videoResolution.label} · ${videoFrameRate.shortLabel}fps · ${effBitrateMbps}M",
                     expanded = expandVideo,
                     onClick = { expandVideo = !expandVideo }
                 )
@@ -2508,7 +2508,7 @@ fun QuickSettingsSheet(
                 SettingsHairline()
 
                 SettingsNavRow(
-                    title = "机身界面风格",
+                    title = "Body Interface Style",
                     trailingValue = uiStyle.label,
                     onClick = {
                         onToggleUiStyle()
@@ -2517,20 +2517,20 @@ fun QuickSettingsSheet(
                 )
                 SettingsHairline()
                 SettingsSwitchRow(
-                    title = "允许横屏拍摄",
-                    subtitle = "横握手机自动切换双手横屏界面",
+                    title = "Allow Landscape Capture",
+                    subtitle = "Switches to the two-handed landscape interface when the phone is held sideways",
                     checked = landscapeEnabled,
                     onCheckedChange = { onToggleLandscape() }
                 )
                     }
                 }
 
-                // 4. 社区与更新（QQ 交流群 + 实时检测更新）
+                // 4. Community and updates (QQ groups + live update check)
                 item(key = "sec_comm") {
-                    SettingsSection(title = "交流与更新") {
+                    SettingsSection(title = "Community & Updates") {
                 SettingsExpandableRow(
-                    title = "QQ 交流群",
-                    trailingValue = "3 个官方群",
+                    title = "QQ Groups",
+                    trailingValue = "3 official groups",
                     expanded = expandGroups,
                     onClick = { expandGroups = !expandGroups }
                 )
@@ -2577,12 +2577,12 @@ fun QuickSettingsSheet(
                                         fontWeight = FontWeight.SemiBold,
                                         fontFamily = FontFamily.Monospace
                                     )
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "复制群号", tint = Color(0xFF8A8A92), modifier = Modifier.size(13.dp))
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy Group Number", tint = Color(0xFF8A8A92), modifier = Modifier.size(13.dp))
                                 }
                             }
                         }
                         Text(
-                            text = "点击任意群号即可复制并尝试唤起 QQ 加入交流反馈",
+                            text = "Tap any group number to copy it and try opening QQ to join",
                             color = Color(0xFF76767E),
                             fontSize = 10.5.sp
                         )
@@ -2592,8 +2592,8 @@ fun QuickSettingsSheet(
                 SettingsHairline()
 
                 SettingsNavRow(
-                    title = "版本更新日志",
-                    trailingValue = "v${BuildConfig.VERSION_NAME} 新内容",
+                    title = "Changelog",
+                    trailingValue = "What's new in v${BuildConfig.VERSION_NAME}",
                     onClick = {
                         onDismiss()
                         onOpenChangelog()
@@ -2617,12 +2617,12 @@ fun QuickSettingsSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("检测更新", color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
+                            Text("Check for Updates", color = Color(0xFFF2F2F5), fontSize = 14.sp, fontWeight = FontWeight.Normal)
                             val sub = when (updateCheckState) {
-                                is UpdateCheckState.Idle -> "当前版本 v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · 点此检测新版"
-                                is UpdateCheckState.Checking -> "正在连接多节点实时检查最新版本..."
-                                is UpdateCheckState.UpToDate -> "已是最新版本 v${updateCheckState.currentVersion} (${updateCheckState.checkedAt})"
-                                is UpdateCheckState.UpdateAvailable -> "发现新版本 v${updateCheckState.latestVersion} · 点击下方查看下载"
+                                is UpdateCheckState.Idle -> "Current version v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · tap to check for updates"
+                                is UpdateCheckState.Checking -> "Checking the latest version..."
+                                is UpdateCheckState.UpToDate -> "Up to date — v${updateCheckState.currentVersion} (${updateCheckState.checkedAt})"
+                                is UpdateCheckState.UpdateAvailable -> "New version v${updateCheckState.latestVersion} available · see the download options below"
                                 is UpdateCheckState.OfflineOrNoRelease -> updateCheckState.hint
                             }
                             Text(
@@ -2658,13 +2658,13 @@ fun QuickSettingsSheet(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "新版本 v${updateCheckState.latestVersion} 已就绪",
+                                    text = "New version v${updateCheckState.latestVersion} is ready",
                                     color = Color(0xFFE8B84B),
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                                 Text(
-                                    text = "支持 GitHub 直连 · 夸克 / 百度 / 迅雷三网盘一键跳转",
+                                    text = "GitHub direct plus one-tap Quark / Baidu / Xunlei mirrors",
                                     color = Color(0xFF94949D),
                                     fontSize = 10.5.sp
                                 )
@@ -2675,7 +2675,7 @@ fun QuickSettingsSheet(
                                     .background(Color(0xFFE8B84B))
                                     .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text("立即下载", color = Color.Black, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                                Text("Download Now", color = Color.Black, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     } else if (updateCheckState is UpdateCheckState.UpToDate || updateCheckState is UpdateCheckState.OfflineOrNoRelease) {
@@ -2692,7 +2692,7 @@ fun QuickSettingsSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "打开安装包下载渠道（GitHub / 夸克 / 百度 / 迅雷）",
+                                text = "Open the download options for the installer (GitHub / Quark / Baidu / Xunlei)",
                                 color = Color(0xFFA6A6B0),
                                 fontSize = 11.5.sp
                             )
@@ -2703,12 +2703,12 @@ fun QuickSettingsSheet(
                     }
                 }
 
-                // 5. 帮助与关于
+                // 5. Help & About
                 item(key = "sec_help") {
-                    SettingsSection(title = "帮助与关于") {
+                    SettingsSection(title = "Help & About") {
                 SettingsNavRow(
-                    title = "重新播放新手引导动画",
-                    trailingValue = "6 步演示",
+                    title = "Replay the Onboarding Tour",
+                    trailingValue = "6 steps",
                     onClick = {
                         onDismiss()
                         onReplayOnboarding()
@@ -2716,7 +2716,7 @@ fun QuickSettingsSheet(
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "新手上手教程",
+                    title = "Beginner's Guide",
                     trailingValue = "",
                     onClick = {
                         onDismiss()
@@ -2725,7 +2725,7 @@ fun QuickSettingsSheet(
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "诊断日志与反馈",
+                    title = "Diagnostic Log & Feedback",
                     trailingValue = "",
                     onClick = {
                         onDismiss()
@@ -2734,7 +2734,7 @@ fun QuickSettingsSheet(
                 )
                 SettingsHairline()
                 SettingsNavRow(
-                    title = "开源许可与引擎信息",
+                    title = "Open Source Licenses & Engine Info",
                     trailingValue = "",
                         onClick = {
                             onDismiss()
@@ -2782,7 +2782,7 @@ private fun UpdateDownloadDialog(
     val notesText = when (state) {
         is UpdateCheckState.UpdateAvailable -> state.releaseNotes
         is UpdateCheckState.OfflineOrNoRelease -> state.hint
-        else -> "当前已是最新正式版，你也可以通过下方任意渠道获取或分享安装包。"
+        else -> "You are on the latest release; you can still grab or share the installer through any channel below."
     }
 
     Dialog(
@@ -2811,7 +2811,7 @@ private fun UpdateDownloadDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = if (hasNew) "发现新版本" else "版本下载渠道",
+                            text = if (hasNew) "New Version Found" else "Download Channels",
                             color = Color(0xFFF5F5F7),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.SemiBold
@@ -2832,7 +2832,7 @@ private fun UpdateDownloadDialog(
                         }
                     }
                     Text(
-                        text = if (hasNew) "当前 v${BuildConfig.VERSION_NAME}  →  最新 v$latestVer" else "当前安装版本 v${BuildConfig.VERSION_NAME}",
+                        text = if (hasNew) "Current v${BuildConfig.VERSION_NAME}  →  Latest v$latestVer" else "Installed version v${BuildConfig.VERSION_NAME}",
                         color = Color(0xFF8A8A94),
                         fontSize = 11.5.sp,
                         fontFamily = FontFamily.Monospace
@@ -2846,7 +2846,7 @@ private fun UpdateDownloadDialog(
                         .clickable { onDismiss() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "关闭", tint = Color(0xFFB4B4BC), modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Close, contentDescription = "Off", tint = Color(0xFFB4B4BC), modifier = Modifier.size(16.dp))
                 }
             }
 
@@ -2872,52 +2872,52 @@ private fun UpdateDownloadDialog(
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "选择下载方式（国内用户推荐网盘直达）",
+                    text = "Choose a download method (mirrors recommended in some regions)",
                     color = Color(0xFF7D7D86),
                     fontSize = 11.sp
                 )
 
                 UpdateChannelCard(
-                    title = "GitHub 官方直连",
-                    subtitle = if (mirrors.githubApkUrl.endsWith(".apk", true)) "直链下载最新 APK 安装包" else "前往 GitHub Releases 页面",
-                    badgeText = "直连",
+                    title = "GitHub Direct",
+                    subtitle = if (mirrors.githubApkUrl.endsWith(".apk", true)) "Download the latest APK directly" else "Open the GitHub Releases page",
+                    badgeText = "Direct",
                     highlight = true,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        openDownloadUrl(context, mirrors.githubApkUrl, null, "正在打开 GitHub 下载...")
+                        openDownloadUrl(context, mirrors.githubApkUrl, null, "Opening GitHub download...")
                     }
                 )
 
                 UpdateChannelCard(
-                    title = "夸克网盘",
-                    subtitle = "国内免翻墙高速下载 · 无需提取码",
-                    badgeText = "推荐",
+                    title = "Quark Drive",
+                    subtitle = "Fast download with no extra access code",
+                    badgeText = "Recommended",
                     highlight = false,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        openDownloadUrl(context, mirrors.quarkUrl, null, "正在跳转夸克网盘...")
+                        openDownloadUrl(context, mirrors.quarkUrl, null, "Opening Quark Drive...")
                     }
                 )
 
                 UpdateChannelCard(
-                    title = "百度网盘",
-                    subtitle = "提取码 ${mirrors.baiduCode} · 点击自动复制并跳转",
+                    title = "Baidu Drive",
+                    subtitle = "Access code ${mirrors.baiduCode} · tap to copy and open",
                     badgeText = mirrors.baiduCode,
                     highlight = false,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        openDownloadUrl(context, mirrors.baiduUrl, mirrors.baiduCode, "已复制提取码 ${mirrors.baiduCode}，正在跳转百度网盘")
+                        openDownloadUrl(context, mirrors.baiduUrl, mirrors.baiduCode, "Copied access code ${mirrors.baiduCode}, opening Baidu Drive")
                     }
                 )
 
                 UpdateChannelCard(
-                    title = "迅雷云盘",
-                    subtitle = "提取码 ${mirrors.xunleiCode} · 点击自动复制并跳转",
+                    title = "Xunlei Drive",
+                    subtitle = "Access code ${mirrors.xunleiCode} · tap to copy and open",
                     badgeText = mirrors.xunleiCode,
                     highlight = false,
                     onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        openDownloadUrl(context, mirrors.xunleiUrl, mirrors.xunleiCode, "已复制提取码 ${mirrors.xunleiCode}，正在跳转迅雷云盘")
+                        openDownloadUrl(context, mirrors.xunleiUrl, mirrors.xunleiCode, "Copied access code ${mirrors.xunleiCode}, opening Xunlei Drive")
                     }
                 )
             }
@@ -2928,13 +2928,13 @@ private fun UpdateDownloadDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "查看 GitHub 发布详情",
+                    text = "View GitHub Release Details",
                     color = Color(0xFF9A9AA6),
                     fontSize = 11.5.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable {
-                            openDownloadUrl(context, mirrors.githubReleaseUrl, null, "正在打开 GitHub Release 页面")
+                            openDownloadUrl(context, mirrors.githubReleaseUrl, null, "Opening the GitHub Release page")
                         }
                         .padding(horizontal = 4.dp, vertical = 6.dp)
                 )
@@ -2945,7 +2945,7 @@ private fun UpdateDownloadDialog(
                         .clickable { onDismiss() }
                         .padding(horizontal = 16.dp, vertical = 7.dp)
                 ) {
-                    Text("稍后再说", color = Color(0xFFE4E4EA), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("Later", color = Color(0xFFE4E4EA), fontSize = 12.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -3024,7 +3024,7 @@ private fun openDownloadUrl(context: Context, url: String, copyCode: String?, to
     if (!copyCode.isNullOrBlank()) {
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("TRED 提取码", copyCode))
+            cm.setPrimaryClip(ClipData.newPlainText("TRED Access Code", copyCode))
         }
     }
     val ok = runCatching {
@@ -3036,13 +3036,13 @@ private fun openDownloadUrl(context: Context, url: String, copyCode: String?, to
     }.getOrDefault(false)
     Toast.makeText(
         context,
-        if (ok) toastMsg else "链接已复制，请粘贴至浏览器打开",
+        if (ok) toastMsg else "Link copied — paste it into your browser",
         Toast.LENGTH_SHORT
     ).show()
     if (!ok) {
         runCatching {
             val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("TRED 下载链接", url))
+            cm.setPrimaryClip(ClipData.newPlainText("TRED Download Link", url))
         }
     }
 }
@@ -3050,7 +3050,7 @@ private fun openDownloadUrl(context: Context, url: String, copyCode: String?, to
 private fun copyAndOpenQqGroup(context: Context, groupNumber: String) {
     runCatching {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("TRED QQ交流群", groupNumber))
+        cm.setPrimaryClip(ClipData.newPlainText("TRED QQ Group", groupNumber))
     }
     val opened = runCatching {
         val uri = Uri.parse("mqqapi://card/show_pslcard?src_type=internal&version=1&uin=$groupNumber&card_type=group&source=qrcode")
@@ -3060,7 +3060,7 @@ private fun copyAndOpenQqGroup(context: Context, groupNumber: String) {
     }.getOrDefault(false)
     Toast.makeText(
         context,
-        if (opened) "已复制群号 $groupNumber 并打开 QQ" else "已复制 QQ 群号 $groupNumber，打开 QQ 搜索即可加入",
+        if (opened) "Copied group number $groupNumber and opening QQ" else "Copied QQ group number $groupNumber — open QQ and search to join",
         Toast.LENGTH_SHORT
     ).show()
 }
@@ -3141,15 +3141,15 @@ private fun WhiteBorderExifCustomizationPanel(
             },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("自定义摄影师署名（留空默认 TRED）", fontSize = 11.sp) },
-            placeholder = { Text("例如 TRED · 摄影师名 / Shot by ...", fontSize = 11.5.sp, color = Color(0xFF5A5A64)) },
+            label = { Text("Custom photographer credit (defaults to TRED when empty)", fontSize = 11.sp) },
+            placeholder = { Text("e.g. TRED · Your Name / Shot by ...", fontSize = 11.5.sp, color = Color(0xFF5A5A64)) },
             trailingIcon = {
                 if (draftSig.isNotEmpty()) {
                     IconButton(onClick = {
                         draftSig = ""
                         onSignatureChange("")
                     }) {
-                        Icon(Icons.Default.Close, contentDescription = "清除署名", tint = Color(0xFF8C8C96), modifier = Modifier.size(16.dp))
+                        Icon(Icons.Default.Close, contentDescription = "Clear Credit", tint = Color(0xFF8C8C96), modifier = Modifier.size(16.dp))
                     }
                 }
             },
@@ -3174,15 +3174,15 @@ private fun WhiteBorderExifCustomizationPanel(
         // Selectable EXIF field chips
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
-                text = "勾选铭牌显示项",
+                text = "Choose plate fields",
                 color = Color(0xFF868690),
                 fontSize = 10.5.sp
             )
             val fields = listOf(
-                FilmRecipe.EXIF_PLATE_STOCK to "胶卷名",
-                FilmRecipe.EXIF_PLATE_FOCAL to "焦段",
-                FilmRecipe.EXIF_PLATE_EXPOSURE to "曝光参数",
-                FilmRecipe.EXIF_PLATE_DATE to "拍摄日期"
+                FilmRecipe.EXIF_PLATE_STOCK to "Film Name",
+                FilmRecipe.EXIF_PLATE_FOCAL to "Focal Length",
+                FilmRecipe.EXIF_PLATE_EXPOSURE to "Exposure",
+                FilmRecipe.EXIF_PLATE_DATE to "Date"
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -3461,7 +3461,7 @@ private fun VideoSpecSettingsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("分辨率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+            Text("Resolution", color = Color(0xFFB4B4BC), fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoResolution.entries.forEach { res ->
                     val sel = videoResolution == res
@@ -3491,7 +3491,7 @@ private fun VideoSpecSettingsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("帧率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+            Text("Frame Rate", color = Color(0xFFB4B4BC), fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoFrameRate.entries.forEach { fps ->
                     val sel = videoFrameRate == fps
@@ -3506,7 +3506,7 @@ private fun VideoSpecSettingsSection(
                             .padding(horizontal = 11.dp, vertical = 5.dp)
                     ) {
                         Text(
-                            text = "${fps.shortLabel}帧",
+                            text = "${fps.shortLabel}fps",
                             color = if (sel) Color.Black else Color(0xFFD0D0D6),
                             fontSize = 11.sp,
                             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
@@ -3521,7 +3521,7 @@ private fun VideoSpecSettingsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("编码格式", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+            Text("Codec", color = Color(0xFFB4B4BC), fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoCodecFormat.entries.forEach { codec ->
                     val sel = bitrateSettings.codecFormat == codec
@@ -3551,7 +3551,7 @@ private fun VideoSpecSettingsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("码率", color = Color(0xFFB4B4BC), fontSize = 12.sp)
+            Text("Bitrate", color = Color(0xFFB4B4BC), fontSize = 12.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 VideoBitratePreset.entries.forEach { preset ->
                     val sel = bitrateSettings.preset == preset
@@ -3582,7 +3582,7 @@ private fun VideoSpecSettingsSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("自定义目标码率", color = Color(0xFF9C9CA6), fontSize = 11.sp)
+                    Text("Custom target bitrate", color = Color(0xFF9C9CA6), fontSize = 11.sp)
                     Text(
                         text = "${bitrateSettings.customMbps} Mbps",
                         color = Color(0xFFE8B84B),
@@ -3611,13 +3611,13 @@ private fun VideoSpecSettingsSection(
             }
         }
         val codecDesc = if (bitrateSettings.codecFormat == VideoCodecFormat.HEVC) {
-            "硬件 HEVC (H.265 Main · 与原相机同规格)"
+            "Hardware HEVC (H.265 Main · same as stock camera)"
         } else {
-            "硬件 AVC (H.264 High · 高兼容)"
+            "Hardware AVC (H.264 High · wide compatibility)"
         }
-        val rcMode = if (effectiveMbps >= 24) "CBR 真高码率" else "VBR"
+        val rcMode = if (effectiveMbps >= 24) "CBR true high bitrate" else "VBR"
         Text(
-            text = "$codecDesc · $rcMode + 192kbps 音频 · 当前目标 ${effectiveMbps} Mbps（本机硬件上限 ${bitrateSettings.maxHardwareMbps} Mbps）",
+            text = "$codecDesc · $rcMode + 192kbps audio · target ${effectiveMbps} Mbps (device hardware limit ${bitrateSettings.maxHardwareMbps} Mbps)",
             color = Color(0xFF7A7A82),
             fontSize = 10.sp
         )
@@ -3625,7 +3625,7 @@ private fun VideoSpecSettingsSection(
 }
 
 /**
- * Compact 60dp Optical Tilt-Shift Miniature ("移轴 · 小人国") Control Strip.
+ * Compact 60dp Optical Tilt-Shift Miniature ("Tilt · Miniature") Control Strip.
  */
 @Composable
 fun TiltShiftControlBar(
@@ -3640,7 +3640,7 @@ fun TiltShiftControlBar(
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    var activeParam by remember { mutableIntStateOf(0) } // 0=位置, 1=范围, 2=虚化
+    var activeParam by remember { mutableIntStateOf(0) } // 0=position, 1=range, 2=blur
 
     Column(
         modifier = modifier
@@ -3679,7 +3679,7 @@ fun TiltShiftControlBar(
                             .padding(horizontal = 9.dp, vertical = 3.5.dp)
                     ) {
                         Text(
-                            text = if (m == TiltShiftMode.OFF) "关" else m.label.removeSuffix("移轴").removeSuffix("聚焦"),
+                            text = if (m == TiltShiftMode.OFF) "Off" else m.label.removeSuffix("Tilt").removeSuffix("Focus"),
                             color = if (sel) Color.Black else Color(0xFFD0D0D6),
                             fontSize = 10.5.sp,
                             fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
@@ -3690,7 +3690,7 @@ fun TiltShiftControlBar(
 
             if (mode != TiltShiftMode.OFF) {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    val labels = listOf("位置", "范围", "虚化")
+                    val labels = listOf("Position", "Range", "Blur")
                     labels.forEachIndexed { idx, lbl ->
                         val sel = activeParam == idx
                         Box(
@@ -3719,7 +3719,7 @@ fun TiltShiftControlBar(
                 }
             } else {
                 Text(
-                    text = "小人国微缩移轴 · 实时景深",
+                    text = "Miniature Tilt-Shift · Live Depth of Field",
                     color = Color(0xFF7A7A82),
                     fontSize = 10.5.sp
                 )

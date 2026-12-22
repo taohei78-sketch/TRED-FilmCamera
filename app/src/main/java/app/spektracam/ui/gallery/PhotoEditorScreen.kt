@@ -85,69 +85,69 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class EditorTab(val label: String) {
-    CROP("裁剪"),
-    LIGHT("光影"),
-    COLOR("色彩"),
+    CROP("Crop"),
+    LIGHT("Light"),
+    COLOR("Color"),
     HSL("HSL"),
-    CURVE("曲线"),
-    LOCAL("局部"),
-    TEXTURE("质感")
+    CURVE("Curves"),
+    LOCAL("Local"),
+    TEXTURE("Texture")
 }
 
 private enum class CurveChannel(val label: String, val color: Color) {
     RGB("RGB", Color(0xFFF2F2F4)),
-    R("红", Color(0xFFE05A5A)),
-    G("绿", Color(0xFF5FC67A)),
-    B("蓝", Color(0xFF5E9BFF))
+    R("Red", Color(0xFFE05A5A)),
+    G("Green", Color(0xFF5FC67A)),
+    B("Blue", Color(0xFF5E9BFF))
 }
 
 private val HslDotColors = listOf(
-    Color(0xFFE04B4B), // 红
-    Color(0xFFE88A38), // 橙
-    Color(0xFFE2C744), // 黄
-    Color(0xFF52B86A), // 绿
-    Color(0xFF3FB8C4), // 青
-    Color(0xFF4C86E8), // 蓝
-    Color(0xFF8B62E6), // 紫
-    Color(0xFFD958A8)  // 品红
+    Color(0xFFE04B4B), // red
+    Color(0xFFE88A38), // orange
+    Color(0xFFE2C744), // yellow
+    Color(0xFF52B86A), // green
+    Color(0xFF3FB8C4), // cyan
+    Color(0xFF4C86E8), // blue
+    Color(0xFF8B62E6), // purple
+    Color(0xFFD958A8)  // magenta
 )
 
 private enum class LightTool(val label: String) {
-    EXPOSURE("曝光"),
-    BRILLIANCE("光感"),
-    BRIGHTNESS("亮度"),
-    CONTRAST("对比度"),
-    HIGHLIGHTS("高光"),
-    SHADOWS("阴影"),
-    WHITES("白色"),
-    BLACKS("黑色")
+    EXPOSURE("Exposure"),
+    BRILLIANCE("Light"),
+    BRIGHTNESS("Brightness"),
+    CONTRAST("Contrast"),
+    HIGHLIGHTS("Highlights"),
+    SHADOWS("Shadows"),
+    WHITES("Whites"),
+    BLACKS("Blacks")
 }
 
 private enum class ColorTool(val label: String) {
-    WARMTH("色温"),
-    TINT("色调"),
-    VIBRANCE("自然饱和"),
-    SATURATION("饱和度"),
-    COLOR_DEPTH("色彩层次"),
-    BW("黑白")
+    WARMTH("White Balance"),
+    TINT("Tone"),
+    VIBRANCE("Vibrance"),
+    SATURATION("Saturation"),
+    COLOR_DEPTH("Color Depth"),
+    BW("B&W")
 }
 
 private enum class LocalLightTool(val label: String) {
-    EDGE("四周明暗"),
-    CENTER("中心亮度"),
-    RADIUS("中心范围"),
-    TOP("顶部明暗"),
-    BOTTOM("底部明暗"),
-    LEFT("左侧明暗"),
-    RIGHT("右侧明暗")
+    EDGE("Edge Light"),
+    CENTER("Center Brightness"),
+    RADIUS("Center Range"),
+    TOP("Top Light"),
+    BOTTOM("Bottom Light"),
+    LEFT("Left Light"),
+    RIGHT("Right Light")
 }
 
 private enum class TextureTool(val label: String) {
-    TEXTURE("纹理层次"),
-    SHARPNESS("清晰锐化"),
-    FADE("褪色"),
-    GLOW("柔和光晕"),
-    GRAIN("颗粒")
+    TEXTURE("Texture Detail"),
+    SHARPNESS("Clarity & Sharpen"),
+    FADE("Fade"),
+    GLOW("Soft Glow"),
+    GRAIN("Grain")
 }
 
 private enum class CropDragHandle {
@@ -158,12 +158,12 @@ private enum class CropDragHandle {
  * Full-Featured Pro Photo Editor (v2.3.0):
  * Minimalist darkroom monochrome aesthetic (Lightroom / VSCO / Apple Photos inspired).
  * - Interactive Draggable Crop & Geometry (ratios, free, rotate ±90°, H/V flip, straighten)
- * - Light (曝光/光感/亮度/对比度/高光/阴影/白色/黑色)
- * - Color (色温/色调/自然饱和度/饱和度/色彩层次/黑白)
- * - 8-Hue Selective HSL (色相/饱和度/明度)
+ * - Light (exposure / light / brightness / contrast / highlights / shadows / whites / blacks)
+ * - Color (temperature / tint / vibrance / saturation / color depth / B&W)
+ * - 8-Hue Selective HSL (hue / saturation / luminance)
  * - Interactive 5-Point RGB/R/G/B Tone Curve
- * - Spatial / Local Light Field (四周明暗/中心亮度/范围/顶部/底部/左侧/右侧)
- * - Texture & Atmosphere (纹理层次/清晰锐化/褪色/柔和光晕/颗粒)
+ * - Spatial / Local Light Field (edge light / center brightness / range / top / bottom / left / right)
+ * - Texture & Atmosphere (texture detail / clarity / fade / soft glow / grain)
  */
 @Composable
 fun PhotoEditorScreen(
@@ -238,7 +238,7 @@ fun PhotoEditorScreen(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "取消",
+                text = "Cancel",
                 color = Color(0xFFB5B5BE),
                 fontSize = 14.sp,
                 modifier = Modifier
@@ -266,8 +266,8 @@ fun PhotoEditorScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Default.Refresh, contentDescription = "重置", tint = Color(0xFFCCCCCC), modifier = Modifier.size(13.dp))
-                        Text("重置", color = Color(0xFFCCCCCC), fontSize = 11.5.sp)
+                        Icon(Icons.Default.Refresh, contentDescription = "Reset", tint = Color(0xFFCCCCCC), modifier = Modifier.size(13.dp))
+                        Text("Reset", color = Color(0xFFCCCCCC), fontSize = 11.5.sp)
                     }
 
                     Row(
@@ -290,12 +290,12 @@ fun PhotoEditorScreen(
                     ) {
                         Icon(
                             Icons.Default.Compare,
-                            contentDescription = "对比原图",
+                            contentDescription = "Compare Original",
                             tint = if (comparingOriginal) Color.Black else Color(0xFFCCCCCC),
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = if (comparingOriginal) "原图" else "对比",
+                            text = if (comparingOriginal) "Original" else "Compare",
                             color = if (comparingOriginal) Color.Black else Color(0xFFCCCCCC),
                             fontSize = 11.5.sp,
                             fontWeight = if (comparingOriginal) FontWeight.SemiBold else FontWeight.Normal
@@ -329,7 +329,7 @@ fun PhotoEditorScreen(
                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 1.6.dp, color = Color.White)
                 } else {
                     Text(
-                        text = "保存",
+                        text = "Save",
                         color = if (params.hasAnyEdits()) Color.Black else Color(0xFF666670),
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold
@@ -560,8 +560,8 @@ fun PhotoEditorScreen(
                     val valueText = when {
                         isRadius -> "${(value * 100).roundToInt()}%"
                         activeLocalTool == LocalLightTool.EDGE -> when {
-                            value > 0.02f -> "提亮 +%d".format((value * 100).roundToInt())
-                            value < -0.02f -> "暗角 %d".format((value * 100).roundToInt())
+                            value > 0.02f -> "Lift +%d".format((value * 100).roundToInt())
+                            value < -0.02f -> "Vignette %d".format((value * 100).roundToInt())
                             else -> "0"
                         }
                         else -> "%+d".format((value * 100).roundToInt())
@@ -868,7 +868,7 @@ private fun CropControlPanel(
     ) {
         // Straighten slider
         EditorSliderBlock(
-            label = "水平校正",
+            label = "Level",
             valueText = "%+.1f°".format(params.straightenDeg),
             value = params.straightenDeg,
             range = -15f..15f,
@@ -882,9 +882,9 @@ private fun CropControlPanel(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            CropIconButton(Icons.AutoMirrored.Filled.RotateLeft, "左旋", Modifier.weight(1f), onClick = onRotateLeft)
-            CropIconButton(Icons.AutoMirrored.Filled.RotateRight, "右旋", Modifier.weight(1f), onClick = onRotateRight)
-            CropIconButton(Icons.Default.Flip, "左右翻转", Modifier.weight(1f), active = params.flipHorizontal, onClick = onFlipH)
+            CropIconButton(Icons.AutoMirrored.Filled.RotateLeft, "Rotate Left", Modifier.weight(1f), onClick = onRotateLeft)
+            CropIconButton(Icons.AutoMirrored.Filled.RotateRight, "Rotate Right", Modifier.weight(1f), onClick = onRotateRight)
+            CropIconButton(Icons.Default.Flip, "Flip Horizontal", Modifier.weight(1f), active = params.flipHorizontal, onClick = onFlipH)
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -895,7 +895,7 @@ private fun CropControlPanel(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    "上下翻转",
+                    "Flip Vertical",
                     color = if (params.flipVertical) Color.Black else Color(0xFFD0D0D8),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
@@ -910,7 +910,7 @@ private fun CropControlPanel(
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("复原", color = Color(0xFF9C9CA6), fontSize = 11.sp)
+                Text("Reset", color = Color(0xFF9C9CA6), fontSize = 11.sp)
             }
         }
 
@@ -1024,21 +1024,21 @@ private fun HslControlPanel(
         }
 
         CompactSliderRow(
-            label = "色相",
+            label = "Hue",
             valueText = "%+d°".format((curH * 30f).roundToInt()),
             value = curH,
             onReset = { onUpdateHsl(0f, curS, curL) },
             onChange = { onUpdateHsl(it, curS, curL) }
         )
         CompactSliderRow(
-            label = "饱和度",
+            label = "Saturation",
             valueText = "%+d".format((curS * 100f).roundToInt()),
             value = curS,
             onReset = { onUpdateHsl(curH, 0f, curL) },
             onChange = { onUpdateHsl(curH, it, curL) }
         )
         CompactSliderRow(
-            label = "明度",
+            label = "Luminance",
             valueText = "%+d".format((curL * 100f).roundToInt()),
             value = curL,
             onReset = { onUpdateHsl(curH, curS, 0f) },
@@ -1140,7 +1140,7 @@ private fun ToneCurveControlPanel(
                 }
             }
             Text(
-                text = "重置曲线",
+                text = "Reset Curve",
                 color = Color(0xFF8E8E98),
                 fontSize = 11.5.sp,
                 modifier = Modifier

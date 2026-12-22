@@ -362,11 +362,11 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
     // Keep live runtime snapshot synced for the Diagnostic Center
     LaunchedEffect(activeStock, recipe, shootingMode, videoResolution, videoFrameRate, videoCodecFormat, hw.activeLensId, hw.flashMode, uiStyle, framelineEnabled, doubleExposure.enabled, histogramEnabled) {
         AppLogger.setRuntimeSnapshot(
-            "界面=${uiStyle.label} | 模式=${shootingMode.label} | 风格=${activeStock?.name ?: "-"} (${activeStock?.engine?.displayName ?: "-"}) " +
-                "| 画幅=${recipe.gate.shortLabel} | 底片=${recipe.captureMode.shortLabel} | 高光A=${recipe.smartExposureEnabled} " +
-                "| 白框=${recipe.whiteBorderEnabled} | 直方图=$histogramEnabled | 镜头=${hw.activeLensId} | 闪光=${hw.flashMode.label} " +
-                "| 线框=${if (framelineEnabled) "${framelineFocalMm}mm" else "关"} | 重曝=${doubleExposure.enabled} " +
-                "| 视频=${videoCodecFormat.shortLabel} ${videoResolution.label}@${videoFrameRate.fps}fps"
+            "UI=${uiStyle.label} | Mode=${shootingMode.label} | Style=${activeStock?.name ?: "-"} (${activeStock?.engine?.displayName ?: "-"}) " +
+                "| Frame=${recipe.gate.shortLabel} | Negative=${recipe.captureMode.shortLabel} | HighlightA=${recipe.smartExposureEnabled} " +
+                "| WhiteBorder=${recipe.whiteBorderEnabled} | Histogram=$histogramEnabled | Lens=${hw.activeLensId} | Flash=${hw.flashMode.label} " +
+                "| Frameline=${if (framelineEnabled) "${framelineFocalMm}mm" else "Off"} | DoubleExp=${doubleExposure.enabled} " +
+                "| Video=${videoCodecFormat.shortLabel} ${videoResolution.label}@${videoFrameRate.fps}fps"
         )
     }
 
@@ -412,15 +412,15 @@ private fun SpektraCamRoot(viewModel: CameraViewModel) {
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text("TRED 需要相机权限", color = CamColors.PaperIvory, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("TRED needs camera permission", color = CamColors.PaperIvory, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(8.dp))
-                Text("用于实时取景、胶片拍摄与视频录制", color = CamColors.SilverMuted, fontSize = 13.sp)
+                Text("For live viewfinder, film capture and video recording", color = CamColors.SilverMuted, fontSize = 13.sp)
                 Spacer(Modifier.height(20.dp))
                 Button(
                     onClick = { permLauncher.launch(Manifest.permission.CAMERA) },
                     colors = ButtonDefaults.buttonColors(containerColor = Color.White)
                 ) {
-                    Text("授予相机权限", color = Color.Black, fontWeight = FontWeight.SemiBold)
+                    Text("Grant Camera Permission", color = Color.Black, fontWeight = FontWeight.SemiBold)
                 }
             }
         } else {

@@ -25,8 +25,8 @@ import kotlin.math.sqrt
  * Aspect ratio presets for the interactive crop tool.
  */
 enum class CropAspectPreset(val label: String, val ratio: Float?) {
-    FREE("自由", null),
-    ORIGINAL("原比例", -1f),
+    FREE("Free", null),
+    ORIGINAL("Original Ratio", -1f),
     SQUARE("1:1", 1f),
     PORTRAIT_3_4("3:4", 3f / 4f),
     LANDSCAPE_4_3("4:3", 4f / 3f),
@@ -58,7 +58,7 @@ data class PhotoEditParams(
     val flipHorizontal: Boolean = false,
     val flipVertical: Boolean = false,
 
-    // Light (光影)
+    // Light
     val exposure: Float = 0f,      // -2.0..+2.0 EV
     val brilliance: Float = 0f,    // -1.0..+1.0
     val brightness: Float = 0f,    // -1.0..+1.0
@@ -68,7 +68,7 @@ data class PhotoEditParams(
     val whites: Float = 0f,        // -1.0..+1.0
     val blacks: Float = 0f,        // -1.0..+1.0
 
-    // Color (色彩)
+    // Color
     val warmth: Float = 0f,        // -1.0..+1.0
     val tint: Float = 0f,          // -1.0..+1.0
     val vibrance: Float = 0f,      // -1.0..+1.0
@@ -82,12 +82,12 @@ data class PhotoEditParams(
     val curveG: List<Float> = DEFAULT_CURVE,
     val curveB: List<Float> = DEFAULT_CURVE,
 
-    // 8-Hue HSL: [红, 橙, 黄, 绿, 青, 蓝, 紫, 品红]
+    // 8-Hue HSL: [red, orange, yellow, green, cyan, blue, purple, magenta]
     val hslHue: List<Float> = DEFAULT_HSL,
     val hslSat: List<Float> = DEFAULT_HSL,
     val hslLum: List<Float> = DEFAULT_HSL,
 
-    // Spatial / Local Brightness (局部光影 — 四周/中间/上下左右明暗)
+    // Spatial / Local Brightness (edge / center / top / bottom / left / right)
     val centerLight: Float = 0f,   // -1.0..+1.0 (center brighten/darken)
     val centerRadius: Float = 0.58f, // 0.25..0.95
     val edgeLight: Float = 0f,     // -1.0..+1.0 (negative = darken vignette, positive = brighten edges!)
@@ -96,7 +96,7 @@ data class PhotoEditParams(
     val leftLight: Float = 0f,     // -1.0..+1.0
     val rightLight: Float = 0f,    // -1.0..+1.0
 
-    // Texture & Atmosphere (质感与氛围)
+    // Texture & Atmosphere
     val texture: Float = 0f,       // -1.0..+1.0 (local clarity / micro-contrast)
     val sharpness: Float = 0f,     // 0.0..1.0
     val fade: Float = 0f,          // 0.0..1.0
@@ -107,7 +107,7 @@ data class PhotoEditParams(
         val DEFAULT_CURVE: List<Float> = listOf(0f, 0.25f, 0.50f, 0.75f, 1f)
         val DEFAULT_HSL: List<Float> = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f)
         val HSL_CENTERS_DEG = floatArrayOf(0f, 30f, 60f, 120f, 180f, 225f, 275f, 320f)
-        val HSL_NAMES = listOf("红", "橙", "黄", "绿", "青", "蓝", "紫", "品红")
+        val HSL_NAMES = listOf("Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Magenta")
     }
 
     fun hasGeometryEdits(): Boolean =
@@ -568,7 +568,7 @@ object PhotoEditorEngine {
                     r = hslRes[0]; g = hslRes[1]; b = hslRes[2]
                 }
 
-                // 8) Color Depth (色彩层次: deepens rich midtones & adds subtle warm-highlight / cool-shadow depth)
+                // 8) Color Depth (deepens rich midtones & adds subtle warm-highlight / cool-shadow depth)
                 if (abs(p.colorDepth) > 0.005f) {
                     val l = 0.2126f * r + 0.7152f * g + 0.0722f * b
                     val mx = max(r, max(g, b))

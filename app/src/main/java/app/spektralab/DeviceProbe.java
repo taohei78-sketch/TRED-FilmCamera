@@ -91,7 +91,7 @@ public final class DeviceProbe {
      * Vulkan minimum (128 MiB, i.e. 11.2 MP) that let a 14.8 MP import through,
      * and the render then died on `spk_sep_fir_acc: buffer argument 0 needs
      * 168.9 MiB, this device allows 128.0 MiB`. The user's screen said
-     * `? · 无单缓冲上限`, which is this flag missing.
+     * `? · no single-buffer limit`, which is this flag missing.
      */
     public final boolean valid;
 
@@ -253,23 +253,23 @@ public final class DeviceProbe {
 
     /** One line for the status bar. */
     public String describe() {
-        if (!valid) return "设备信息读取失败";
+        if (!valid) return "Failed to read device info";
         StringBuilder sb = new StringBuilder(device == null || device.isEmpty() ? "GPU" : device);
         if (maxStorageBufferRange > 0) {
-            // "上限 X MP" used to be printed here from the binding range and
+            // "Limit X MP" used to be printed here from the binding range and
             // read as a hard ceiling. There is none: the renderer bands a frame
             // that does not fit one binding, and the import asks before it
             // shrinks anything.
-            sb.append(" · 单缓冲 ").append(Math.round(maxStorageBufferRange / 1048576.0)).append(" MiB（分块）");
+            sb.append(" · single buffer ").append(Math.round(maxStorageBufferRange / 1048576.0)).append(" MiB (tiled)");
             if (canaryMeasured()) {
-                sb.append(" · 实测可到 ").append(Math.round(effectiveStorageRange() / 1048576.0)).append(" MiB");
+                sb.append(" · measured up to ").append(Math.round(effectiveStorageRange() / 1048576.0)).append(" MiB");
             } else if (canaryRan && canaryPassed) {
-                sb.append(" · 实测确认");
+                sb.append(" · verified by measurement");
             } else if (canaryRan) {
-                sb.append(" · 实测未能突破");
+                sb.append(" · could not be exceeded in testing");
             }
         } else {
-            sb.append(" · 无单缓冲上限");
+            sb.append(" · no single-buffer limit");
         }
         return sb.toString();
     }
